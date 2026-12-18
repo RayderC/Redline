@@ -112,3 +112,34 @@ export function fmtMoney(n: number, currency = "CAD"): string {
   try { return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(n); }
   catch { return `$${n.toFixed(2)}`; }
 }
+
+/** Fuel use is stored as litres per 100 km; people enter and see miles per (US) gallon. */
+const MPG_L100 = 235.215;
+export const mpgToL100 = (mpg: number) => Math.round((MPG_L100 / mpg) * 100) / 100;
+export const l100ToMpg = (l100: number) => Math.round((MPG_L100 / l100) * 10) / 10;
+
+const rad = (d: number) => (d * Math.PI) / 180;
+/** Straight-line distance in km. */
+export function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * Where a new stop fits best: the spot in the route that adds the least extra distance. Never before the start or
+ * after the finish. Returns the index to insert at (0 = first).
+ */
+export function bestSpot(stops: { lat: number; lng: number; kind: string }[], p: { lat: number; lng: number }): number {
+  const n = stops.length;
+  if (!n) return 0;
+  let best = n, cost = Infinity;
+  for (let i = 0; i <= n; i++) {
+    if (i === 0 && stops[0].kind === "start") continue;
+    if (i === n && stops[n - 1].kind === "end") continue;
+    const before = stops[i - 1], after = stops[i];
+    const c = before && after ? kmBetween(before, p) + kmBetween(p, after) - kmBetween(before, after)
+      : before ? kmBetween(before, p) : kmBetween(p, after);
+    if (c < cost) { cost = c; best = i; }
+  }
+  return best;
+}

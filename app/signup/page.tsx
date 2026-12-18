@@ -32,7 +32,7 @@ export default function Signup() {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <Link href="/" className="auth-logo redline-logo">Redline</Link>
+        <Link href="/" className="auth-logo">Redline</Link>
         <h1 className="auth-title">Join the trip</h1>
         <p className="auth-subtitle">Make an account to pick your car, add costs and tick off the lists.</p>
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "18px" }}>

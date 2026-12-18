@@ -1,4 +1,4 @@
-// Place search (OpenStreetMap's Nominatim) and driving routes (the public OSRM server). Both are free and need
+// Place search (Photon, which finds places as you type; OpenStreetMap's Nominatim as a backup) and driving routes (the public OSRM server). Both are free and need
 // no account. Calls go from this server, never with anything about who's asking.
 import crypto from "crypto";
 import db from "./db";
@@ -6,6 +6,7 @@ import type { Route } from "./types";
 
 const UA = "Redline-trip-planner/0.1 (self-hosted)";
 const NOMINATIM = process.env.NOMINATIM_URL || "https://nominatim.openstreetmap.org";
+const PHOTON = process.env.PHOTON_URL || "https://photon.komoot.io";
 const OSRM = process.env.OSRM_URL || "https://router.project-osrm.org";
 
 export interface Place { name: string; address: string; lat: number; lng: number; kind?: string }
@@ -61,12 +62,44 @@ const toPlace = (r: NomRow): Place => ({
   kind: guessKind(r),
 });
 
+interface PhotonFeature { geometry: { coordinates: [number, number] }; properties: Record<string, string | undefined> }
+
+/** Photon: made for search-as-you-type, so "algonq" already finds Algonquin Park. */
+async function photon(query: string, near?: { lat: number; lng: number }): Promise<Place[]> {
+  const url = new URL("/api/", PHOTON);
+  url.search = new URLSearchParams({ q: query, limit: "8", lang: "en" }).toString();
+  if (near) { url.searchParams.set("lat", String(near.lat)); url.searchParams.set("lon", String(near.lng)); url.searchParams.set("location_bias_scale", "0.3"); url.searchParams.set("zoom", "7"); }
+  const r = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(6000) });
+  if (!r.ok) throw new Error(`Place search answered ${r.status}`);
+  const d = (await r.json()) as { features?: PhotonFeature[] };
+  const seen = new Set<string>();
+  const out: Place[] = [];
+  for (const f of d.features ?? []) {
+    const a = f.properties;
+    const [lng, lat] = f.geometry.coordinates;
+    const town = a.city || a.town || a.village || a.district || a.county;
+    const name = a.name || [a.housenumber, a.street].filter(Boolean).join(" ") || town;
+    if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const road = a.street ? [a.housenumber, a.street].filter(Boolean).join(" ") : "";
+    const address = [road, town !== name ? town : "", a.state, a.country].filter(Boolean).join(", ");
+    const k = `${name}|${address}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ name, address, lat, lng, kind: guessKind({ category: a.osm_key, type: a.osm_value } as NomRow) });
+  }
+  return out;
+}
+
 export async function searchPlaces(q: string, near?: { lat: number; lng: number }): Promise<Place[]> {
   const query = q.trim().slice(0, 200);
   if (query.length < 2) return [];
   const key = `s:${query.toLowerCase()}:${near ? `${near.lat.toFixed(1)},${near.lng.toFixed(1)}` : ""}`;
   const hit = cached(key);
   if (hit) return hit;
+  try {
+    const found = await photon(query, near);
+    if (found.length) { remember(key, found); return found; }
+  } catch { /* Photon is down: try Nominatim */ }
   const url = new URL("/search", NOMINATIM);
   url.search = new URLSearchParams({ q: query, format: "jsonv2", addressdetails: "1", limit: "8" }).toString();
   if (near) {

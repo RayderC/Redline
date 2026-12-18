@@ -1,4 +1,4 @@
-import "leaflet/dist/leaflet.css";
+import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
 import "./redline.css";
 import type { Metadata, Viewport } from "next";

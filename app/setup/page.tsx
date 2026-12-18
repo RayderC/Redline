@@ -60,7 +60,7 @@ export default function Setup() {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <Link href="/" className="auth-logo redline-logo">Redline</Link>
+        <Link href="/" className="auth-logo">Redline</Link>
         <h1 className="auth-title">First-time setup</h1>
         <p className="auth-subtitle">Make the admin account. You can plan trips, and manage people and backups.</p>
 

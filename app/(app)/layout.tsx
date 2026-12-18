@@ -89,7 +89,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 
       <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
         <div className="sidebar-logo-wrap">
-          <Link href="/" className="sidebar-logo redline-logo">{siteConfig.name}</Link>
+          <Link href="/" className="sidebar-logo">{siteConfig.name}</Link>
           <button className="sidebar-close" onClick={() => setOpen(false)} aria-label="Close">✕</button>
         </div>
         {state && <div className="sidebar-trip"><span className="sidebar-trip-label">{state.trip.status === "current" ? "Current trip" : "Past trip"}</span>{state.trip.name}</div>}

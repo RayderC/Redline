@@ -17,7 +17,7 @@ export default function PlaceSearch({ onPick, near, placeholder = "Search for a 
 
   useEffect(() => {
     const query = q.trim();
-    if (query.length < 3) { setResults([]); setErr(""); return; }
+    if (query.length < 2) { setResults([]); setErr(""); return; }
     const n = ++seq.current;
     const t = setTimeout(async () => {
       setBusy(true);
@@ -31,7 +31,7 @@ export default function PlaceSearch({ onPick, near, placeholder = "Search for a 
         else { setErr(""); setResults(Array.isArray(d) ? d : []); setOpen(true); }
       } catch { if (n === seq.current) setErr("Couldn't reach the server."); }
       finally { if (n === seq.current) setBusy(false); }
-    }, 450);
+    }, 250);
     return () => clearTimeout(t);
   }, [q, near?.lat, near?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -59,7 +59,7 @@ export default function PlaceSearch({ onPick, near, placeholder = "Search for a 
           ))}
         </ul>
       )}
-      {open && !busy && !err && q.trim().length >= 3 && results.length === 0 && <p className="settings-hint" style={{ marginTop: 6 }}>Nothing found. Try adding the town or province, or tap the map.</p>}
+      {open && !busy && !err && q.trim().length >= 2 && results.length === 0 && <p className="settings-hint" style={{ marginTop: 6 }}>Nothing found. Try adding the town or province, or tap the map.</p>}
     </div>
   );
 }

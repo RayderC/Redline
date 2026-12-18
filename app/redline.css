@@ -1,26 +1,12 @@
-/* Redline: the shared cyberpunk theme with a red accent, plus the map and trip pages. */
+/* Redline: the shared cyberpunk theme (same colors as the other apps), plus the map and trip pages. */
 :root {
-  --primary: #dc2626;
-  --primary-light: #fb7185;
-  --primary-glow: rgba(244, 63, 94, 0.12);
-  --primary-hover: #e11d48;
-  --shadow-neon: 0 0 18px rgba(244, 63, 94, 0.35), 0 0 40px rgba(34, 211, 238, 0.12);
   --tabbar-h: 64px;
-}
-
-.redline-logo {
-  background: linear-gradient(90deg, #fb7185, #f472b6 55%, #22d3ee);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent !important;
-  font-weight: 800;
-  letter-spacing: 0.02em;
 }
 
 .sidebar-trip { margin: 0 16px 10px; padding: 10px 12px; border: 1px solid var(--border-bright); border-radius: var(--radius-sm); background: var(--surface-2); font-weight: 600; font-size: 14px; line-height: 1.3; }
 .sidebar-trip-label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-muted); font-weight: 600; margin-bottom: 2px; }
 
-.guest-bar { margin: 12px 16px 0; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--primary-glow); border: 1px solid rgba(244, 63, 94, 0.3); font-size: 14px; color: var(--text); }
+.guest-bar { margin: 12px 16px 0; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--primary-glow); border: 1px solid rgba(168, 85, 247, 0.3); font-size: 14px; color: var(--text); }
 .guest-bar a { color: var(--primary-light); font-weight: 600; }
 
 .hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
@@ -32,11 +18,10 @@
 
 /* ---------- map page ---------- */
 .map-page { display: grid; grid-template-columns: minmax(0, 1fr) 400px; height: calc(100vh - 0px); min-height: 520px; }
-.map-pane { position: relative; min-height: 0; }
+.map-pane { position: relative; min-height: 0; isolation: isolate; z-index: 0; }
 .route-pane { border-left: 1px solid var(--border); background: rgba(10, 10, 18, 0.92); overflow-y: auto; padding: 18px 16px 40px; min-height: 0; }
 .trip-map-wrap, .trip-map { position: absolute; inset: 0; }
 .trip-map { background: #0b0b12; }
-.trip-map-picking, .trip-map-picking .leaflet-interactive { cursor: crosshair !important; }
 .map-layers { position: absolute; top: 10px; right: 10px; z-index: 500; display: flex; border-radius: 999px; overflow: hidden; border: 1px solid var(--border-bright); background: rgba(17, 17, 24, 0.9); }
 .map-layers button { background: none; border: 0; color: var(--text-muted); font-size: 12px; padding: 6px 10px; cursor: pointer; }
 .map-layers button.on { background: var(--primary); color: #fff; }
@@ -49,14 +34,6 @@
 }
 
 /* Leaflet in the dark theme */
-.leaflet-container { font: inherit; background: #0b0b12; }
-.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--surface-2); color: var(--text); border: 1px solid var(--border-bright); box-shadow: var(--shadow); }
-.leaflet-popup-content { margin: 10px 14px; font-size: 13px; line-height: 1.45; }
-.leaflet-container a.leaflet-popup-close-button { color: var(--text-muted); }
-.leaflet-control-attribution { background: rgba(10, 10, 18, 0.75) !important; color: var(--text-subtle) !important; font-size: 10px; }
-.leaflet-control-attribution a { color: var(--text-muted) !important; }
-.leaflet-bar a { background: var(--surface-2); color: var(--text); border-color: var(--border-bright); }
-.leaflet-bar a:hover { background: var(--surface); color: var(--primary-light); }
 .pop-sub { color: var(--text-muted); font-size: 12px; }
 
 .pin { position: relative; width: 34px; height: 42px; }
@@ -79,7 +56,7 @@
 .live-dot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 8px var(--success); animation: car-pulse 2s infinite; }
 .trip-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
 .trip-stats > div { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 6px; text-align: center; min-width: 0; }
-.trip-stats b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trip-stats b { display: block; font-size: 13.5px; line-height: 1.25; overflow-wrap: anywhere; }
 .trip-stats span { display: block; font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
 .add-stop { margin-bottom: 12px; }
 
@@ -107,7 +84,7 @@
 .stop-detail { margin: 6px 4px 0 46px; }
 .stop-detail .stop-addr { white-space: normal; }
 .stop-notes { font-size: 13.5px; white-space: pre-wrap; margin-top: 4px; }
-.leg { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); padding: 5px 0 5px 22px; margin-left: 12px; border-left: 2px dashed rgba(251, 113, 133, 0.45); }
+.leg { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); padding: 5px 0 5px 22px; margin-left: 12px; border-left: 2px dashed rgba(168, 85, 247, 0.5); }
 
 /* ---------- timeline ---------- */
 .timeline { display: flex; flex-direction: column; gap: 14px; }
@@ -206,5 +183,38 @@ td.neg { color: var(--primary-light); }
 }
 
 /* The dark map: OpenStreetMap's tiles turned to night colors. */
-.tiles-dark { filter: invert(1) hue-rotate(185deg) brightness(0.85) contrast(0.9) saturate(0.55); }
 .sidebar-user .sidebar-tag { margin-left: 8px; }
+
+/* ---------- MapLibre ---------- */
+/* Everything on the map stays inside .map-pane's own layer (isolation), so popups like "Edit stop" are never covered. */
+.trip-map-wrap { isolation: isolate; }
+.trip-map-add .maplibregl-canvas-container.maplibregl-interactive { cursor: crosshair; }
+.trip-map .maplibregl-ctrl-group { background: rgba(17, 17, 24, 0.92); border: 1px solid var(--border-bright); box-shadow: none; }
+.trip-map .maplibregl-ctrl-group button + button { border-top: 1px solid var(--border-bright); }
+.trip-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1) brightness(0.85); }
+.trip-map .maplibregl-ctrl-attrib { background: rgba(10, 10, 18, 0.75); color: var(--text-subtle); font-size: 10px; }
+.trip-map .maplibregl-ctrl-attrib a { color: var(--text-muted); }
+.trip-map .maplibregl-ctrl-attrib-button { filter: invert(1); }
+.maplibregl-popup-content { background: var(--surface-2); color: var(--text); border: 1px solid var(--border-bright); border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 9px 13px; font-size: 13px; line-height: 1.45; }
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--border-bright); }
+.maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--border-bright); }
+.pin-move { cursor: grab; }
+.pin-move:active { cursor: grabbing; }
+.preview-pin { width: 22px; height: 22px; border-radius: 50%; background: var(--primary-light); border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(168, 85, 247, 0.7); animation: preview-pulse 1.4s infinite; }
+@keyframes preview-pulse { 0% { box-shadow: 0 0 0 0 rgba(168, 85, 247, 0.7); } 100% { box-shadow: 0 0 0 22px rgba(168, 85, 247, 0); } }
+.map-failed { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--text-muted); background: #0b0b12; z-index: 2; }
+.draft-card { position: absolute; left: 12px; bottom: 28px; z-index: 10; width: min(380px, calc(100% - 24px)); background: rgba(17, 17, 24, 0.97); border: 1px solid var(--primary-light); border-radius: var(--radius); box-shadow: var(--shadow-neon); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.draft-top { display: flex; gap: 6px; align-items: center; }
+.draft-top .form-input { font-weight: 600; }
+.draft-addr { margin: -2px 2px 0; }
+.draft-kinds .filter-chip { font-size: 12px; padding: 4px 9px; }
+.draft-where { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
+.draft-where select { flex: 1; min-width: 0; padding: 6px 8px; font-size: 13px; }
+@media (max-width: 900px) {
+  .draft-card { left: 8px; right: 8px; width: auto; bottom: 8px; padding: 10px; gap: 6px; }
+  .draft-kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .draft-kinds .filter-chip { flex: none; }
+  .draft-addr { display: none; }
+}
+.stop-detail .flex { gap: 4px !important; }
+.stop-detail .btn-sm { padding-left: 9px; padding-right: 9px; }

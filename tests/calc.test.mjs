@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { balances, carStats, daysBetween, settleUp } from "../lib/calc.ts";
+import { balances, carStats, daysBetween, l100ToMpg, mpgToL100, settleUp } from "../lib/calc.ts";
 
 const trip = { fuel_price: 1.5, diesel_price: 2, kwh_price: 0.2 };
 const car = (id, o = {}) => ({ id, name: `c${id}`, model: "", emoji: "🚗", color: "#ffffff", fuel: "gas", economy: 10, seats: 5, driver_id: null, created_by: null, ...o });
@@ -53,4 +53,23 @@ test("days between dates", () => {
   assert.deepEqual(daysBetween("2027-07-30", "2027-08-02"), ["2027-07-30", "2027-07-31", "2027-08-01", "2027-08-02"]);
   assert.deepEqual(daysBetween(null, "2027-01-01"), []);
   assert.deepEqual(daysBetween("2027-01-05", "2027-01-01"), ["2027-01-05"]);
+});
+
+test("MPG converts to litres per 100 km and back", () => {
+  assert.equal(l100ToMpg(11), 21.4);
+  assert.ok(Math.abs(mpgToL100(l100ToMpg(11)) - 11) < 0.05);
+  assert.equal(mpgToL100(25), 9.41);
+});
+
+test("a new stop goes where it adds the least driving, never before the start or after the finish", async () => {
+  const { bestSpot } = await import("../lib/calc.ts");
+  const route = [
+    { lat: 43.65, lng: -79.38, kind: "start" },  // Toronto
+    { lat: 45.42, lng: -75.69, kind: "stop" },   // Ottawa
+    { lat: 45.50, lng: -73.57, kind: "end" },    // Montreal
+  ];
+  assert.equal(bestSpot(route, { lat: 44.23, lng: -76.48 }), 1); // Kingston: between Toronto and Ottawa
+  assert.equal(bestSpot(route, { lat: 45.0, lng: -74.7 }), 2);   // Cornwall: between Ottawa and Montreal
+  assert.equal(bestSpot(route, { lat: 43.0, lng: -81.2 }), 1);   // London ON: after the start, not before it
+  assert.equal(bestSpot([], { lat: 1, lng: 1 }), 0);
 });

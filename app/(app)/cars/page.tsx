@@ -6,7 +6,7 @@ import Modal from "@/app/components/Modal";
 import { shareKey } from "@/app/components/LocationSharer";
 import { useLoadedTrip } from "@/app/components/TripContext";
 import { Empty, ErrorLine, Field, nameOf, noFill, PageHead, useMoney, useRun } from "@/app/components/ui";
-import { carPeople, carStats, fmtKm } from "@/lib/calc";
+import { carPeople, carStats, fmtKm, l100ToMpg, mpgToL100 } from "@/lib/calc";
 import type { Car, Fuel } from "@/lib/types";
 
 const EMOJI = ["🚗", "🚙", "🛻", "🚐", "🏎️", "🚕", "🚓", "🚌", "🚚", "🏍️", "🚜", "🛺"];
@@ -55,7 +55,7 @@ export default function CarsPage() {
                   <span className="car-emoji">{c.emoji}</span>
                   <div style={{ minWidth: 0 }}>
                     <h2 className="car-name">{c.name}</h2>
-                    <p className="settings-hint">{c.model || "Car"} · {c.economy} {c.fuel === "electric" ? "kWh" : "L"}/100 km{c.fuel !== "gas" ? ` · ${c.fuel}` : ""}</p>
+                    <p className="settings-hint">{c.model || "Car"} · {c.fuel === "electric" ? `${c.economy} kWh/100 km` : `${Math.round(l100ToMpg(c.economy))} MPG`}{c.fuel !== "gas" ? ` · ${c.fuel}` : ""}</p>
                   </div>
                   <div className="car-badges">
                     {c.id === cheapest && cars.length > 1 && <span className="badge badge-green" title="Cheapest gas per person">💰 cheapest</span>}
@@ -134,12 +134,15 @@ function CarEditor({ car, onClose }: { car: Car | null; onClose: () => void }) {
   const { run, err, busy } = useRun();
   const [f, setF] = useState({
     name: car?.name ?? "", model: car?.model ?? "", emoji: car?.emoji ?? "🚗", color: car?.color ?? COLORS[state.cars.length % COLORS.length],
-    fuel: (car?.fuel ?? "gas") as Fuel, economy: String(car?.economy ?? 9), seats: String(car?.seats ?? 5), driver_id: car?.driver_id ?? null as number | null,
+    fuel: (car?.fuel ?? "gas") as Fuel, economy: car ? String(car.fuel === "electric" ? car.economy : l100ToMpg(car.economy)) : "25", seats: String(car?.seats ?? 5), driver_id: car?.driver_id ?? null as number | null,
   });
   const set = (k: keyof typeof f, v: unknown) => setF(p => ({ ...p, [k]: v }));
 
   async function save() {
-    const body = { name: f.name, model: f.model, emoji: f.emoji, color: f.color, fuel: f.fuel, economy: f.economy, seats: f.seats, ...(car ? { id: car.id, driver_id: f.driver_id } : {}) };
+    // MPG on screen, litres per 100 km in the database (what the gas maths uses).
+    const n = Number(f.economy);
+    const economy = f.fuel === "electric" || !(n > 0) ? f.economy : mpgToL100(n);
+    const body = { name: f.name, model: f.model, emoji: f.emoji, color: f.color, fuel: f.fuel, economy, seats: f.seats, ...(car ? { id: car.id, driver_id: f.driver_id } : {}) };
     if (await run(() => act(car ? "car.update" : "car.add", body))) onClose();
   }
 
@@ -159,11 +162,14 @@ function CarEditor({ car, onClose }: { car: Car | null; onClose: () => void }) {
         </Field>
         <Field label="Fuel">
           <div className="chip-wrap">
-            {(["gas", "diesel", "electric"] as Fuel[]).map(x => <button key={x} type="button" className={`filter-chip${f.fuel === x ? " filter-chip--active" : ""}`} onClick={() => set("fuel", x)}>{x === "gas" ? "⛽ Gas" : x === "diesel" ? "🛢️ Diesel" : "🔌 Electric"}</button>)}
+            {(["gas", "diesel", "electric"] as Fuel[]).map(x => <button key={x} type="button" className={`filter-chip${f.fuel === x ? " filter-chip--active" : ""}`} onClick={() => setF(p => {
+              const n = Number(p.economy), wasEv = p.fuel === "electric", isEv = x === "electric";
+              return { ...p, fuel: x, economy: wasEv === isEv || !(n > 0) ? p.economy : isEv ? "18" : "25" };
+            })}>{x === "gas" ? "⛽ Gas" : x === "diesel" ? "🛢️ Diesel" : "🔌 Electric"}</button>)}
           </div>
         </Field>
         <div className="form-row">
-          <Field label={f.fuel === "electric" ? "kWh / 100 km" : "L / 100 km"} htmlFor="car-eco" hint={f.fuel === "electric" ? "Most EVs: 15–22" : "Small car ~7, SUV ~10, truck ~13"}>
+          <Field label={f.fuel === "electric" ? "kWh per 100 km (battery use)" : "MPG (miles per gallon)"} htmlFor="car-eco" hint={f.fuel === "electric" ? "Most EVs: 15–22" : "Small car ~35, SUV ~24, truck ~18"}>
             <input id="car-eco" inputMode="decimal" className="form-input" value={f.economy} onChange={e => set("economy", e.target.value)} />
           </Field>
           <Field label="Seats" htmlFor="car-seats"><input id="car-seats" type="number" min={1} max={60} className="form-input" value={f.seats} onChange={e => set("seats", e.target.value)} /></Field>

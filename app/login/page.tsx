@@ -96,7 +96,7 @@ export default function Login() {
         <div className="login-scanline" />
       </div>
       <div className="auth-card">
-        <Link href="/" className="auth-logo redline-logo">Redline</Link>
+        <Link href="/" className="auth-logo">Redline</Link>
         <h1 className="auth-title">Welcome back</h1>
         <p className="auth-subtitle">Sign in to plan the trip</p>
 

@@ -3,8 +3,8 @@ import path from "path";
 
 const isDev = process.env.NODE_ENV !== "production";
 
-// Map tiles: OpenStreetMap (shown darkened or as is) and Esri's satellite imagery. Neither needs a key.
-const TILE_HOSTS = "https://tile.openstreetmap.org https://server.arcgisonline.com";
+// Map data: OpenFreeMap's vector maps (styles, tiles, fonts, icons) and Esri's satellite imagery. Neither needs a key.
+const TILE_HOSTS = "https://tiles.openfreemap.org https://server.arcgisonline.com";
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -21,9 +21,9 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline'",
       `img-src 'self' data: blob: ${TILE_HOSTS}`,
       // Live updates (/api/live) and API calls are same-origin; ws/wss for Next.js HMR in dev.
-      `connect-src 'self'${isDev ? " wss: ws:" : ""}`,
+      `connect-src 'self' ${TILE_HOSTS}${isDev ? " wss: ws:" : ""}`,
       "font-src 'self' data:",
-      "worker-src 'self'",
+      "worker-src 'self' blob:",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",

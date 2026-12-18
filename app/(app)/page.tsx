@@ -5,12 +5,15 @@ import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
 import PlaceSearch, { type Place } from "@/app/components/PlaceSearch";
 import StopEditor from "@/app/components/StopEditor";
-import TripMap from "@/app/components/TripMap";
+import TripMap, { type MapPoint } from "@/app/components/TripMap";
 import TripSettings from "@/app/components/TripSettings";
 import { useLoadedTrip } from "@/app/components/TripContext";
 import { ErrorLine, fmtDay, fmtRange, useMoney, useRun } from "@/app/components/ui";
-import { carStats, fmtKm, fmtMinutes } from "@/lib/calc";
-import { kindOf, type Stop, type StopKind } from "@/lib/types";
+import { bestSpot, carStats, fmtKm, fmtMinutes } from "@/lib/calc";
+import { kindOf, STOP_KINDS, type Stop, type StopKind } from "@/lib/types";
+
+/** A stop being added: shown on the map and in a card until it is saved or dropped. */
+interface Draft { lat: number; lng: number; name: string; address: string; kind: StopKind; index: number; looking: boolean }
 
 /** The main page: the map, and the stops in order with the drive between each. */
 export default function MapPage() {
@@ -20,7 +23,7 @@ export default function MapPage() {
   const { run, err, busy } = useRun();
   const [selected, setSelected] = useState<number | null>(null);
   const [editing, setEditing] = useState<Stop | null>(null);
-  const [picking, setPicking] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [showIdeas, setShowIdeas] = useState(true);
   const [settings, setSettings] = useState(false);
   const [dragId, setDragId] = useState<number | null>(null);
@@ -31,23 +34,32 @@ export default function MapPage() {
   const gasTotal = gas.reduce((s, g) => s + g.cost, 0);
   const near = stops.length ? { lat: stops[stops.length - 1].lat, lng: stops[stops.length - 1].lng } : null;
 
-  async function addPlace(p: Place, kindHint?: string) {
-    await run(async () => {
-      const kind = (stops.length === 0 ? "start" : (kindHint || p.kind || "stop")) as StopKind;
-      const out = await act("stop.add", { name: p.name, address: p.address, lat: p.lat, lng: p.lng, kind });
-      if (out.id) setSelected(out.id);
+  // Adding a stop: a search result or a click on the map opens a card; nothing is saved until "Add stop".
+  function startDraft(p: { lat: number; lng: number; name?: string; address?: string; kind?: string }, lookUp: boolean) {
+    const kind = (stops.length === 0 ? "start" : STOP_KINDS.some(k => k.id === p.kind) ? p.kind : "stop") as StopKind;
+    setSelected(null);
+    setDraft({ lat: p.lat, lng: p.lng, name: p.name ?? "", address: p.address ?? "", kind, index: bestSpot(stops, p), looking: lookUp });
+    if (!lookUp) return;
+    fetch(`/api/geo?reverse=1&lat=${p.lat}&lng=${p.lng}`).then(r => (r.ok ? r.json() : null)).catch(() => null).then((d: Place | null) => {
+      setDraft(cur => cur && cur.lat === p.lat && cur.lng === p.lng ? {
+        ...cur, looking: false, name: cur.name || d?.name || "Dropped pin", address: d?.address || cur.address,
+        kind: cur.kind === "stop" && d?.kind && STOP_KINDS.some(k => k.id === d.kind) ? d.kind as StopKind : cur.kind,
+      } : cur);
     });
   }
 
-  async function pickPoint(lat: number, lng: number) {
-    setPicking(false);
-    let place: Place = { name: "Dropped pin", address: "", lat, lng };
-    try {
-      const r = await fetch(`/api/geo?reverse=1&lat=${lat}&lng=${lng}`);
-      const d = r.ok ? await r.json() : null;
-      if (d?.name) place = { ...d, lat, lng };
-    } catch { /* keep the pin */ }
-    await addPlace(place);
+  async function saveDraft() {
+    if (!draft) return;
+    const d = draft;
+    const ok = await run(async () => {
+      const out = await act("stop.add", { name: d.name.trim() || "Dropped pin", address: d.address, lat: d.lat, lng: d.lng, kind: d.kind, index: d.index });
+      if (out.id) setSelected(out.id);
+    });
+    if (ok) setDraft(null);
+  }
+
+  function moveStop(id: number, lat: number, lng: number) {
+    run(() => act("stop.update", { id, lat, lng }));
   }
 
   function move(id: number, to: number) {
@@ -60,9 +72,33 @@ export default function MapPage() {
     <div className="map-page">
       <section className="map-pane">
         <TripMap stops={stops} route={route} ideas={state.ideas} showIdeas={showIdeas && perms.member} locations={state.locations}
-          members={state.members} cars={state.cars} selected={selected} onSelect={setSelected}
-          picking={picking} onPick={pickPoint} fitKey={`${trip.id}:${fitKey}`} />
-        {picking && <div className="map-hint">Tap the map where the stop is. <button className="btn btn-ghost btn-sm" onClick={() => setPicking(false)}>Cancel</button></div>}
+          members={state.members} cars={state.cars} selected={selected} onSelect={id => { setDraft(null); setSelected(id); }}
+          onMapClick={perms.planner ? (p: MapPoint) => startDraft(p, !p.name) : undefined}
+          onMoveStop={perms.planner ? moveStop : undefined}
+          preview={draft} fitKey={`${trip.id}:${fitKey}`} />
+        {draft && (
+          <div className="draft-card" role="dialog" aria-label="Add a stop">
+            <div className="draft-top">
+              <input className="form-input" value={draft.name} placeholder={draft.looking ? "Looking up the place…" : "Name this stop"} aria-label="Stop name"
+                onChange={e => setDraft({ ...draft, name: e.target.value })} onKeyDown={e => { if (e.key === "Enter") saveDraft(); if (e.key === "Escape") setDraft(null); }} />
+              <button className="btn btn-ghost btn-sm" onClick={() => setDraft(null)} aria-label="Cancel"><Icon name="close" size={16} /></button>
+            </div>
+            {draft.address && <p className="settings-hint draft-addr">{draft.address}</p>}
+            <div className="chip-wrap draft-kinds">
+              {STOP_KINDS.map(k => <button key={k.id} type="button" className={`filter-chip${draft.kind === k.id ? " filter-chip--active" : ""}`} onClick={() => setDraft({ ...draft, kind: k.id })}>{k.emoji} {k.label}</button>)}
+            </div>
+            {stops.length > 0 && (
+              <label className="draft-where">Goes
+                <select className="form-input" value={draft.index} onChange={e => setDraft({ ...draft, index: Number(e.target.value) })}>
+                  {stops.map((s, i) => <option key={i} value={i}>{i === 0 ? `first, before ${s.name}` : `between ${i}. ${stops[i - 1].name} and ${i + 1}. ${s.name}`}</option>)}
+                  <option value={stops.length}>last, after {stops.length}. {stops[stops.length - 1].name}</option>
+                </select>
+              </label>
+            )}
+            <ErrorLine err={err} />
+            <button className="btn btn-primary" style={{ width: "100%" }} disabled={busy} onClick={saveDraft}><Icon name="plus" size={14} /> Add stop</button>
+          </div>
+        )}
       </section>
 
       <aside className="route-pane">
@@ -87,9 +123,9 @@ export default function MapPage() {
 
         {perms.planner && (
           <div className="add-stop">
-            <PlaceSearch onPick={p => addPlace(p)} near={near} placeholder={stops.length ? "Add a stop: town, campground, gas station…" : "Where does the trip start?"} />
+            <PlaceSearch onPick={p => startDraft(p, false)} near={near} placeholder={stops.length ? "Add a stop: town, campground, gas station…" : "Where does the trip start?"} />
+            <p className="settings-hint" style={{ marginTop: 6 }}>Or click anywhere on the map. Drag a pin to move a stop.</p>
             <div className="flex gap-2" style={{ marginTop: 8, flexWrap: "wrap" }}>
-              <button className={`btn btn-sm ${picking ? "btn-primary" : "btn-secondary"}`} onClick={() => setPicking(v => !v)}><Icon name="pin" size={14} /> {picking ? "Tap the map…" : "Pick on the map"}</button>
               {stops.length > 2 && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { if (confirm("Flip the whole route around?")) run(() => act("stop.reverse")); }}><Icon name="swap" size={14} /> Reverse</button>}
               <button className="btn btn-ghost btn-sm" onClick={() => setFitKey(String(Date.now()))}><Icon name="locate" size={14} /> Show all</button>
             </div>
