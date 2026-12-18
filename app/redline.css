@@ -257,3 +257,39 @@ td.neg { color: var(--primary-light); }
 .find-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
 .find-row .find-label { font-size: 12px; color: var(--text-muted, #94a3b8); margin-right: 2px; }
 .find-status { font-size: 12.5px; color: var(--text-muted, #94a3b8); margin-top: 6px; }
+
+/* Extras: gas range, convoy, leaderboard, photos, recap */
+.extra-card { border: 1px solid var(--border, rgba(255,255,255,.08)); border-radius: 12px; padding: 12px 14px; margin: 10px 0; background: rgba(168, 85, 247, 0.05); }
+.extra-title { font-size: 14px; font-weight: 700; margin: 0 0 8px; }
+.range-warn { border-left: 3px solid #f59e0b; padding: 4px 0 4px 10px; margin: 6px 0; font-size: 13.5px; }
+.range-warn p { margin: 0 0 6px; }
+.convoy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.convoy-list li { padding: 8px 0; border-top: 1px solid rgba(255,255,255,.06); }
+.convoy-list li:first-child { border-top: 0; padding-top: 0; }
+.convoy-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.convoy-list p { margin: 2px 0 0; }
+.convoy-gap { font-size: 12.5px; color: #22d3ee; }
+.board-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.board-list li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.03); }
+.board-rank { width: 26px; text-align: center; }
+.board-score { margin-left: auto; font-weight: 700; color: #c084fc; }
+.award-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.award { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px; border-radius: 10px; background: rgba(34, 211, 238, 0.06); border: 1px solid rgba(34, 211, 238, 0.2); text-align: center; font-size: 13px; }
+.award span:last-child { font-size: 11.5px; color: var(--text-muted, #94a3b8); text-transform: uppercase; letter-spacing: .04em; }
+.award-emoji { font-size: 20px; }
+.board-firsts { margin: 12px 0 0; padding-left: 18px; font-size: 13px; display: grid; gap: 3px; }
+.photo-strip { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0; scrollbar-width: thin; }
+.photo-thumb { flex: 0 0 auto; width: 84px; height: 84px; border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,.1); padding: 0; cursor: pointer; background: #111; }
+.photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .15s; }
+.photo-thumb:hover img { transform: scale(1.06); }
+.photo-status { font-size: 12px; color: var(--text-muted, #94a3b8); align-self: center; }
+.photo-big { position: relative; display: grid; place-items: center; background: #000; border-radius: 10px; overflow: hidden; }
+.photo-big img { max-width: 100%; max-height: 65vh; display: block; }
+.photo-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
+.photo-nav.prev { left: 8px; } .photo-nav.next { right: 8px; }
+.recap-stats { margin-bottom: 16px; }
+.recap-map { height: 340px; border-radius: 14px; overflow: hidden; margin-bottom: 4px; position: relative; }
+.recap-stops { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.recap-stop-head { display: flex; align-items: center; gap: 10px; }
+.recap-num { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; color: #0a0a12; flex: 0 0 auto; }
+.recap-leg { margin: 8px 0 0; }

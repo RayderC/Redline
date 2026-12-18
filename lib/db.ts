@@ -253,6 +253,33 @@ const MIGRATIONS: string[] = [
     WHERE fuel_price = 1.55 AND diesel_price = 1.75 AND kwh_price = 0.2;
   UPDATE trips SET currency = 'USD';
   `,
+  // 4: gas range (tank size), the convoy and the leaderboard (when each car reached each stop), photos per stop,
+  // and switches to turn those extras off per trip.
+  `
+  ALTER TABLE cars ADD COLUMN tank REAL NOT NULL DEFAULT 0;          -- litres (kWh for electric); 0 = not set
+  ALTER TABLE trips ADD COLUMN features_off TEXT NOT NULL DEFAULT '';  -- comma list: range, convoy, photos, board
+  CREATE TABLE stop_arrivals (
+    stop_id INTEGER NOT NULL REFERENCES stops(id) ON DELETE CASCADE,
+    car_id INTEGER NOT NULL REFERENCES cars(id) ON DELETE CASCADE,
+    trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (stop_id, car_id)
+  );
+  CREATE INDEX idx_arrivals_trip ON stop_arrivals(trip_id);
+  CREATE TABLE photos (
+    id INTEGER PRIMARY KEY,
+    trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    stop_id INTEGER REFERENCES stops(id) ON DELETE SET NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    file TEXT NOT NULL,
+    caption TEXT NOT NULL DEFAULT '',
+    width INTEGER NOT NULL DEFAULT 0,
+    height INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX idx_photos_trip ON photos(trip_id, stop_id);
+  `,
 ];
 
 /** Opens the database and brings its tables up to date. */

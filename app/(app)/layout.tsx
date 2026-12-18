@@ -7,8 +7,9 @@ import Icon from "@/app/components/Icon";
 import LocationSharer from "@/app/components/LocationSharer";
 import { TripProvider, useTrip, type Me } from "@/app/components/TripContext";
 import { siteConfig } from "@/lib/siteConfig";
+import { featureOn } from "@/lib/types";
 
-type NavItem = { href: string; label: string; icon: string; show?: "member" | "signedIn" | "admin" | "timeline" };
+type NavItem = { href: string; label: string; icon: string; show?: "member" | "signedIn" | "admin" | "timeline" | "photos" };
 
 const NAV: NavItem[] = [
   { href: "/", label: "Map & route", icon: "map" },
@@ -18,6 +19,7 @@ const NAV: NavItem[] = [
   { href: "/costs", label: "Costs", icon: "money", show: "member" },
   { href: "/lists", label: "Checklists", icon: "check", show: "member" },
   { href: "/ideas", label: "Ideas", icon: "bulb", show: "member" },
+  { href: "/recap", label: "Photos & recap", icon: "image", show: "photos" },
   { href: "/trips", label: "All trips", icon: "layers" },
   { href: "/settings", label: "Settings", icon: "settings", show: "signedIn" },
   { href: "/admin", label: "Admin", icon: "admin", show: "admin" },
@@ -64,6 +66,7 @@ function Frame({ children }: { children: React.ReactNode }) {
     if (n.show === "member") return !!perms?.member;
     if (n.show === "signedIn") return !!me;
     if (n.show === "admin") return !!me?.isAdmin;
+    if (n.show === "photos") return !!state && featureOn(state.trip, "photos") && (!!perms?.member || !!state.trip.is_public);
     if (n.show === "timeline") return !!state && (!!state.trip.timeline_on || !!perms?.planner);
     return true;
   };

@@ -4,6 +4,9 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
 import OfflineSave from "@/app/components/OfflineSave";
+import { AddPhotos, PhotoStrip } from "@/app/components/Photos";
+import { ConvoyCard, RangeCard } from "@/app/components/TripExtras";
+import { featureOn } from "@/lib/types";
 import PlaceLinks from "@/app/components/PlaceLinks";
 import { useWeather, WeatherChip } from "@/app/components/Weather";
 import PlaceSearch, { type Place } from "@/app/components/PlaceSearch";
@@ -149,6 +152,8 @@ export default function MapPage() {
             <OfflineSave route={route} stops={stops} />
           </div>
         )}
+        <ConvoyCard />
+        <RangeCard onFindGas={(line, label) => finder.run("gas", { line, label })} />
         {perms.member && state.ideas.some(i => i.lat != null && !i.stop_id) && (
           <label className="check-row" style={{ marginBottom: 10 }}><input type="checkbox" checked={showIdeas} onChange={e => setShowIdeas(e.target.checked)} /> Show ideas on the map 💡</label>
         )}
@@ -193,11 +198,13 @@ export default function MapPage() {
                       {weather[s.id]?.warn && <p className="draft-approx">⚠️ {weather[s.id].warn} forecast for this day.</p>}
                       {(s.arrive_time || s.depart_time) && <p className="settings-hint">{s.arrive_time && <>Arrive {s.arrive_time}</>}{s.arrive_time && s.depart_time && " · "}{s.depart_time && <>Leave {s.depart_time}</>}</p>}
                       {s.notes && <p className="stop-notes">{s.notes}</p>}
+                      {featureOn(trip, "photos") && <PhotoStrip photos={state.photos.filter(p => p.stop_id === s.id)} />}
                       {state.bookings.filter(b => b.stop_id === s.id).map(b => (
                         <p key={b.id} className="settings-hint">🎟️ {b.title}: {b.status === "todo" ? "not booked yet" : b.status}{b.site ? ` · site ${b.site}` : ""}</p>
                       ))}
                       <div className="flex gap-2" style={{ flexWrap: "wrap", marginTop: 8 }}>
                         {s.url && <a className="btn btn-ghost btn-sm" href={s.url} target="_blank" rel="noreferrer"><Icon name="external" size={14} /> Website</a>}
+                        {perms.member && featureOn(trip, "photos") && <AddPhotos stopId={s.id} label="Photos" />}
                         {perms.planner && <>
                           <button className="btn btn-secondary btn-sm" onClick={() => setEditing(s)}><Icon name="edit" size={14} /> Edit</button>
                           <button className="btn btn-ghost btn-sm" disabled={i === 0} onClick={() => move(s.id, i - 1)} aria-label="Move up"><Icon name="up" size={14} /></button>
@@ -252,19 +259,21 @@ function useFinder(line: [number, number][] | null) {
   const [busy, setBusy] = useState(false);
   const view = useRef<[number, number, number, number] | null>(null);
   const setView = useCallback((b: [number, number, number, number]) => { view.current = b; }, []);
-  const run = useCallback(async (k: (typeof FINDS)[number]["id"] | null) => {
+  const run = useCallback(async (k: (typeof FINDS)[number]["id"] | null, stretch?: { line: [number, number][]; label: string }) => {
     setKind(k); setFinds([]); setStatus("");
-    if (!k || !line || line.length < 2) return;
+    const use = stretch?.line ?? line;
+    if (!k || !use || use.length < 2) return;
     const meta = FINDS.find(f => f.id === k)!;
-    setBusy(true); setStatus(`Looking for ${meta.noun} along the route…`);
+    const where = stretch ? `between ${stretch.label}` : `along the route${view.current ? " in view" : ""}`;
+    setBusy(true); setStatus(`Looking for ${meta.noun} ${where}…`);
     try {
-      const r = await fetch("/api/trip/nearby", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: k, line, view: view.current }) });
+      const r = await fetch("/api/trip/nearby", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: k, line: use, view: stretch ? null : view.current }) });
       const d = await r.json().catch(() => null);
       if (!r.ok) { setStatus(d?.message || "That search didn't work."); return; }
       setFinds(d.finds);
       setStatus(d.finds.length
-        ? `${d.finds.length}${d.more ? "+" : ""} ${meta.noun} along the route${view.current ? " in view" : ""}. Tap one on the map to add it.${d.more ? " Zoom in for more." : ""}`
-        : `No ${meta.noun} found along this part of the route. Zoom out and try again.`);
+        ? `${d.finds.length}${d.more ? "+" : ""} ${meta.noun} ${where}. Tap one on the map to add it.${d.more ? " Zoom in for more." : ""}`
+        : `No ${meta.noun} found ${where}.${stretch ? "" : " Zoom out and try again."}`);
     } catch { setStatus("Couldn't reach the server."); }
     finally { setBusy(false); }
   }, [line]);

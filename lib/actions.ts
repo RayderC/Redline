@@ -5,7 +5,8 @@ import { bump } from "./live";
 import { kmBetween } from "./calc";
 import { firstTime, notifyTrip, planChanged } from "./push";
 import { membership, permsFor, type Viewer } from "./trips";
-import { BOOKING_KINDS, BOOKING_STATUS, COST_CATEGORIES, STOP_KINDS, type Trip } from "./types";
+import { removePhotoFiles } from "./photos";
+import { BOOKING_KINDS, BOOKING_STATUS, COST_CATEGORIES, FEATURES, STOP_KINDS, type Trip } from "./types";
 
 export class ActionError extends Error {
   status: number;
@@ -116,6 +117,11 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
           fuel_price: v => num(v, "Gas price", 0, 20),
           diesel_price: v => num(v, "Diesel price", 0, 20),
           kwh_price: v => num(v, "Charging price", 0, 10),
+          features_off: v => {
+            const list = (Array.isArray(v) ? v : String(v ?? "").split(",")).map(x => String(x).trim()).filter(Boolean);
+            if (list.some(x => !FEATURES.some(f => f.id === x))) throw new ActionError("Unknown extra.");
+            return [...new Set(list)].join(",");
+          },
         });
         if (cols.length) db.prepare(`UPDATE trips SET ${cols.join(", ")} WHERE id = ?`).run(...vals, T);
         return {};
@@ -218,10 +224,10 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
 
       // ---------- cars ----------
       case "car.add": {
-        const info = db.prepare("INSERT INTO cars (trip_id, name, model, emoji, color, fuel, economy, seats, driver_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        const info = db.prepare("INSERT INTO cars (trip_id, name, model, emoji, color, fuel, economy, seats, tank, driver_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .run(T, str(body.name, 60, "The car's name", true), str(body.model, 100, "Make and model"), str(body.emoji || "🚗", 16, "Emoji"),
             color(body.color ?? "#a855f7"), oneOf(body.fuel, [{ id: "gas" }, { id: "diesel" }, { id: "electric" }] as const, "Fuel", "gas"),
-            num(body.economy ?? 9, "Fuel use", 0.5, 80), int(body.seats ?? 5, "Seats"), me, me);
+            num(body.economy ?? 9, "Fuel use", 0.5, 80), int(body.seats ?? 5, "Seats"), num(body.tank ?? 0, "Tank size", 0, 500), me, me);
         const id = Number(info.lastInsertRowid);
         // Making a car puts you in it, as its driver.
         db.prepare("UPDATE trip_members SET car_id = ? WHERE trip_id = ? AND user_id = ?").run(id, T, me);
@@ -238,6 +244,7 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
           color,
           fuel: v => oneOf(v, [{ id: "gas" }, { id: "diesel" }, { id: "electric" }] as const, "Fuel"),
           economy: v => num(v, "Fuel use", 0.5, 80),
+          tank: v => num(v ?? 0, "Tank size", 0, 500),
           seats: v => { const n = int(v, "Seats"); if (n < 1 || n > 60) throw new ActionError("Seats doesn't look right."); return n; },
           driver_id: v => { const id = optId(v); if (id != null && !members.has(id)) throw new ActionError("The driver has to be on the trip."); return id; },
         });
@@ -477,6 +484,26 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
         if (!on) db.prepare("DELETE FROM locations WHERE trip_id = ? AND user_id = ?").run(T, me);
         return {};
       }
+      // ---------- photos (uploaded through /api/trip/photos) ----------
+      case "photo.update": {
+        const row = own<{ trip_id: number; user_id: number | null }>("photos", body.id, T, "photo");
+        mine({ created_by: row.user_id });
+        const stops = new Set((db.prepare("SELECT id FROM stops WHERE trip_id = ?").all(T) as { id: number }[]).map(s => s.id));
+        const [cols, vals] = pick(body, {
+          caption: v => str(v, 300, "The caption"),
+          stop_id: v => { const id = optId(v); if (id != null && !stops.has(id)) throw new ActionError("That stop isn't on this trip."); return id; },
+        });
+        if (cols.length) db.prepare(`UPDATE photos SET ${cols.join(", ")} WHERE id = ?`).run(...vals, row.id);
+        return {};
+      }
+      case "photo.delete": {
+        const row = own<{ trip_id: number; user_id: number | null; file: string }>("photos", body.id, T, "photo");
+        mine({ created_by: row.user_id });
+        db.prepare("DELETE FROM photos WHERE id = ?").run(row.id);
+        removePhotoFiles(row.file);
+        return {};
+      }
+
       case "location.set": {
         const m = membership(T, me);
         if (!m?.sharing_location) throw new ActionError("Turn on location sharing first.");
@@ -559,7 +586,11 @@ function arrivals(trip: Trip, userId: number, body: Body) {
   const stops = db.prepare("SELECT id, name, lat, lng FROM stops WHERE trip_id = ? AND kind != 'start'").all(trip.id) as { id: number; name: string; lat: number; lng: number }[];
   const at = stops.find(s => kmBetween(s, here) < 0.5);
   if (!at) return;
-  const car = db.prepare("SELECT c.id, c.name, c.emoji FROM trip_members m JOIN cars c ON c.id = m.car_id WHERE m.trip_id = ? AND m.user_id = ?").get(trip.id, userId) as { id: number; name: string; emoji: string } | undefined;
+  // Their car: the one they picked, or the one they drive.
+  const car = (db.prepare("SELECT c.id, c.name, c.emoji FROM trip_members m JOIN cars c ON c.id = m.car_id WHERE m.trip_id = ? AND m.user_id = ?").get(trip.id, userId)
+    ?? db.prepare("SELECT id, name, emoji FROM cars WHERE trip_id = ? AND driver_id = ? LIMIT 1").get(trip.id, userId)) as { id: number; name: string; emoji: string } | undefined;
+  // The leaderboard's record: the first time each car gets there.
+  if (car && db.prepare("INSERT OR IGNORE INTO stop_arrivals (stop_id, car_id, trip_id, user_id, at) VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))").run(at.id, car.id, trip.id, userId).changes) bump(trip.id);
   const key = car ? `arrive:${trip.id}:car${car.id}:${at.id}` : `arrive:${trip.id}:u${userId}:${at.id}`;
   if (!firstTime(key)) return;
   const who = car ? `${car.emoji} ${car.name}` : whoIs(userId);

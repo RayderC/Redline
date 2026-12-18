@@ -52,7 +52,19 @@ export interface Trip {
   fuel_price: number; diesel_price: number; kwh_price: number;
   /** The secret in the trip's calendar link. Only people on the trip get it. */
   calendar_token?: string;
+  /** Extras turned off for this trip, comma separated: range, convoy, photos, board. */
+  features_off?: string;
 }
+
+/** Extras a planner can turn off per trip. */
+export const FEATURES = [
+  { id: "range", label: "Gas range warnings", hint: "Flags stretches longer than a car's tank can go." },
+  { id: "convoy", label: "Convoy view", hint: "How far apart the cars are, and when each gets to the next stop." },
+  { id: "photos", label: "Photos and trip recap", hint: "Photos at each stop, and a recap page after the trip." },
+  { id: "board", label: "Car leaderboard", hint: "Who got to each stop first, best MPG and more." },
+] as const;
+export type Feature = (typeof FEATURES)[number]["id"];
+export const featureOn = (trip: Pick<Trip, "features_off">, f: Feature) => !(trip.features_off ?? "").split(",").includes(f);
 
 export interface Member {
   user_id: number; name: string; username?: string; role: Role; car_id: number | null; sharing_location?: number;
@@ -67,6 +79,8 @@ export interface EventItem { id: number; day: string; time: string; title: strin
 
 export interface Car {
   id: number; name: string; model: string; emoji: string; color: string; fuel: Fuel; economy: number; seats: number;
+  /** Litres (kWh for electric). 0: not set. */
+  tank: number;
   driver_id: number | null; created_by: number | null;
 }
 
@@ -92,6 +106,8 @@ export interface Booking {
 export interface LiveLocation { user_id: number; lat: number; lng: number; accuracy: number | null; heading: number | null; speed: number | null; at: string }
 
 export interface Leg { km: number; minutes: number }
+export interface Arrival { stop_id: number; car_id: number; at: string }
+export interface Photo { id: number; stop_id: number | null; user_id: number | null; caption: string; width: number; height: number; created_at: string }
 export interface Route {
   /** [lat, lng] points along the roads, or straight lines when the routing service couldn't be reached. */
   line: [number, number][];
@@ -124,6 +140,10 @@ export interface TripState {
   ideas: Idea[];
   bookings: Booking[];
   locations: LiveLocation[];
+  /** When each car reached each stop (members only). */
+  arrivals: Arrival[];
+  /** Photos: members, and everyone on a public trip. */
+  photos: Photo[];
 }
 
 export interface TripSummary { id: number; name: string; start_date: string | null; end_date: string | null; status: string; is_public: number; stops: number }

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useLoadedTrip } from "./TripContext";
 import { perGalToL, perLToGal } from "@/lib/calc";
+import { FEATURES, featureOn, type Feature } from "@/lib/types";
 import { ErrorLine, Field, noFill, useRun } from "./ui";
 
 /** The trip's name, dates, who can see it, and the prices the gas estimates use. Planners only. */
@@ -14,6 +15,7 @@ export default function TripSettings({ onDone }: { onDone?: () => void }) {
     name: t.name, description: t.description, start_date: t.start_date ?? "", end_date: t.end_date ?? "",
     is_public: !!t.is_public, timeline_on: !!t.timeline_on,
     // Kept per litre, entered per US gallon.
+    off: FEATURES.filter(x => !featureOn(t, x.id)).map(x => x.id) as Feature[],
     fuel_price: String(perLToGal(t.fuel_price)), diesel_price: String(perLToGal(t.diesel_price)), kwh_price: String(t.kwh_price),
   });
   const set = (k: keyof typeof f, v: unknown) => setF(prev => ({ ...prev, [k]: v }));
@@ -22,7 +24,7 @@ export default function TripSettings({ onDone }: { onDone?: () => void }) {
     if (f.start_date && f.end_date && f.end_date < f.start_date) { await run(async () => { throw new Error("The trip ends before it starts."); }); return; }
     const gal = (v: string) => { const n = Number(v.replace(/[$,\s]/g, "")); return v.trim() && Number.isFinite(n) && n >= 0 ? perGalToL(n) : v; };
     const ok = await run(() => act("trip.update", {
-      ...f, start_date: f.start_date || null, end_date: f.end_date || null,
+      ...f, off: undefined, features_off: f.off.join(","), start_date: f.start_date || null, end_date: f.end_date || null,
       fuel_price: gal(f.fuel_price), diesel_price: gal(f.diesel_price), kwh_price: f.kwh_price.replace(/[$,\s]/g, ""),
     }));
     if (ok) onDone?.();
@@ -45,6 +47,13 @@ export default function TripSettings({ onDone }: { onDone?: () => void }) {
         <Field label="Diesel $ / gallon" htmlFor="ts-diesel"><input id="ts-diesel" inputMode="decimal" className="form-input" value={f.diesel_price} onChange={e => set("diesel_price", e.target.value)} /></Field>
         <Field label="Charging $ / kWh" htmlFor="ts-kwh"><input id="ts-kwh" inputMode="decimal" className="form-input" value={f.kwh_price} onChange={e => set("kwh_price", e.target.value)} /></Field>
       </div>
+      <p className="form-label" style={{ marginTop: 6 }}>Extras</p>
+      {FEATURES.map(x => (
+        <label key={x.id} className="check-row">
+          <input type="checkbox" checked={!f.off.includes(x.id)} onChange={e => set("off", e.target.checked ? f.off.filter(o => o !== x.id) : [...f.off, x.id])} />
+          <span><b>{x.label}</b> <span className="settings-hint">{x.hint}</span></span>
+        </label>
+      ))}
       <div><button className="btn btn-primary" disabled={busy || !f.name.trim()} onClick={save}>{busy ? "Saving…" : "Save"}</button></div>
     </div>
   );

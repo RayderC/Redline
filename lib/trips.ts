@@ -2,7 +2,8 @@
 import crypto from "crypto";
 import db from "./db";
 import { versionOf } from "./live";
-import type { Booking, Car, Cost, EventItem, Idea, List, ListItem, LiveLocation, Member, Perms, Role, Stop, Trip, TripState, TripSummary } from "./types";
+import type { Arrival, Booking, Car, Cost, EventItem, Idea, List, ListItem, LiveLocation, Member, Perms, Photo, Role, Stop, Trip, TripState, TripSummary } from "./types";
+import { featureOn } from "./types";
 
 export interface Viewer { id: number; isAdmin?: boolean }
 
@@ -71,7 +72,7 @@ export function loadTrip(trip: Trip, viewer: Viewer | null | undefined): TripSta
   const events = trip.timeline_on || perms.planner
     ? db.prepare("SELECT id, day, time, title, notes, stop_id FROM events WHERE trip_id = ? ORDER BY day, time, id").all(id) as EventItem[]
     : [];
-  const cars = db.prepare("SELECT id, name, model, emoji, color, fuel, economy, seats, driver_id, created_by FROM cars WHERE trip_id = ? ORDER BY id").all(id) as Car[];
+  const cars = db.prepare("SELECT id, name, model, emoji, color, fuel, economy, seats, tank, driver_id, created_by FROM cars WHERE trip_id = ? ORDER BY id").all(id) as Car[];
 
   const me = viewer ? db.prepare("SELECT id, username, display_name FROM users WHERE id = ?").get(viewer.id) as { id: number; username: string; display_name: string } | undefined : undefined;
 
@@ -88,9 +89,13 @@ export function loadTrip(trip: Trip, viewer: Viewer | null | undefined): TripSta
     trip: shown, version: versionOf(id), perms,
     me: me ? { id: me.id, name: nameOf(me) } : null,
     members, stops, events, cars,
-    costs: [], lists: [], ideas: [], bookings: [], locations: [],
+    costs: [], lists: [], ideas: [], bookings: [], locations: [], arrivals: [], photos: [],
   };
+  if (featureOn(trip, "photos") && (perms.member || trip.is_public)) {
+    state.photos = db.prepare("SELECT id, stop_id, user_id, caption, width, height, created_at FROM photos WHERE trip_id = ? ORDER BY created_at, id").all(id) as Photo[];
+  }
   if (!perms.member) return state;
+  state.arrivals = db.prepare("SELECT stop_id, car_id, at FROM stop_arrivals WHERE trip_id = ? ORDER BY at").all(id) as Arrival[];
 
   const shares = db.prepare("SELECT cs.cost_id, cs.user_id FROM cost_shares cs JOIN costs c ON c.id = cs.cost_id WHERE c.trip_id = ?").all(id) as { cost_id: number; user_id: number }[];
   state.costs = (db.prepare("SELECT id, title, amount, category, paid_by, day, stop_id, created_by FROM costs WHERE trip_id = ? ORDER BY COALESCE(day, created_at) DESC, id DESC").all(id) as Omit<Cost, "shares">[])
