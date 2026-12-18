@@ -3,6 +3,14 @@
 import * as webpush from "web-push";
 import db, { getSiteConfig, setSiteConfigKey } from "./db";
 
+// Who's sending, as the push services see it. Apple refuses (403) a made-up address like "@x.invalid", so this is a
+// real one: VAPID_SUBJECT if set (Admin or the container), otherwise the same one ComicOrbit and LunarPage use.
+const DEFAULT_SUBJECT = "mailto:dev@rayder.xyz";
+function vapidSubject(): string {
+  const s = (process.env.VAPID_SUBJECT || getSiteConfig().VAPID_SUBJECT || "").trim();
+  return /^mailto:[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(s) && !/\.(invalid|local|test|example)$/i.test(s) || /^https:\/\//.test(s) ? s : DEFAULT_SUBJECT;
+}
+
 export function vapidPublicKey(): string {
   const cfg = getSiteConfig();
   let pub = cfg.VAPID_PUBLIC_KEY, priv = cfg.VAPID_PRIVATE_KEY;
@@ -12,7 +20,7 @@ export function vapidPublicKey(): string {
     setSiteConfigKey("VAPID_PUBLIC_KEY", pub);
     setSiteConfigKey("VAPID_PRIVATE_KEY", priv);
   }
-  webpush.setVapidDetails("mailto:notifications@redline.invalid", pub, priv);
+  webpush.setVapidDetails(vapidSubject(), pub, priv);
   return pub;
 }
 
@@ -58,7 +66,11 @@ async function send(subs: { endpoint: string; p256dh: string; auth: string }[], 
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
       if (code === 404 || code === 410) db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").run(s.endpoint);
-      else console.warn(`[push] failed (${code ?? "no answer"}): ${(e as Error).message}`);
+      else {
+        let host = "?"; try { host = new URL(s.endpoint).hostname; } catch { /* kept as ? */ }
+        const why = String((e as { body?: unknown }).body ?? "").replace(/\s+/g, " ").slice(0, 200);
+        console.warn(`[push] ${host} refused (${code ?? "no answer"}): ${why || (e as Error).message}`);
+      }
     }
   }));
   return sent;
