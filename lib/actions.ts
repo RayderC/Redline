@@ -2,6 +2,8 @@
 // Planners change anything. Members change their own things: their car, costs they paid, lists, ideas.
 import db from "./db";
 import { bump } from "./live";
+import { kmBetween } from "./calc";
+import { firstTime, notifyTrip, planChanged } from "./push";
 import { membership, permsFor, type Viewer } from "./trips";
 import { BOOKING_KINDS, BOOKING_STATUS, COST_CATEGORIES, STOP_KINDS, type Trip } from "./types";
 
@@ -87,7 +89,7 @@ const memberIds = (tripId: number) =>
  * Runs one change. Returns the new row's id when something was added. Throws ActionError with a
  * message meant for the person, and status 403 when they aren't allowed.
  */
-export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body): { id?: number } {
+export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body): { id?: number; announce?: string } {
   const p = permsFor(viewer, trip);
   if (!p.member) throw new ActionError("You're not on this trip.", 403);
   const me = viewer.id;
@@ -98,7 +100,7 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
   };
   const touch = () => db.prepare("UPDATE trips SET updated_at = datetime('now') WHERE id = ?").run(T);
 
-  const result = db.transaction((): { id?: number } => {
+  const result = db.transaction((): { id?: number; announce?: string } => {
     switch (action) {
       // ---------- the trip ----------
       case "trip.update": {
@@ -462,6 +464,12 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
         return {};
       }
 
+      // ---------- a message to everyone's phones ----------
+      case "trip.announce": {
+        planner();
+        return { announce: str(body.text, 300, "The message", true) };
+      }
+
       // ---------- live location ----------
       case "location.share": {
         const on = bool(body.on);
@@ -490,9 +498,71 @@ function runInner(trip: Trip, viewer: Viewer, action: string, body: Body) {
   return runAction(trip, viewer, action, body);
 }
 
-/** Runs a change, then tells every open page about it. */
+/** Runs a change, then tells every open page about it, and the phones of people who want to know. */
 export function act(trip: Trip, viewer: Viewer, action: string, body: Body) {
-  const out = runAction(trip, viewer, action, body);
+  // Names have to be read before a delete takes them away.
+  const before = action === "stop.delete" ? nameOf("stops", body.id) : action === "booking.delete" ? nameOf("bookings", body.id, "title") : null;
+  const out = runAction(trip, viewer, action, body) as Record<string, unknown>;
   bump(trip.id);
+  try { notices(trip, viewer, action, body, out, before); }
+  catch (e) { console.warn("[push] notice:", (e as Error).message); }
   return out;
+}
+
+function nameOf(table: "stops" | "bookings", id: unknown, col: "name" | "title" = "name"): string {
+  const row = db.prepare(`SELECT ${col} AS n FROM ${table} WHERE id = ?`).get(Number(id)) as { n: string } | undefined;
+  return row?.n ?? "";
+}
+
+function whoIs(userId: number): string {
+  const u = db.prepare("SELECT username, display_name FROM users WHERE id = ?").get(userId) as { username: string; display_name: string } | undefined;
+  return u ? u.display_name || u.username : "Someone";
+}
+
+/** What a change means for people's phones: a line in the "changed the plan" notice, a message, or an arrival. */
+function notices(trip: Trip, viewer: Viewer, action: string, body: Body, out: Record<string, unknown>, before: string | null) {
+  const me = viewer.id;
+  const fail = (e: unknown) => console.warn("[push]", (e as Error).message);
+  if (action === "trip.announce") {
+    notifyTrip(trip.id, "trip", { title: `📣 ${whoIs(me)}`, body: String(out.announce), url: "/", tag: `msg-${Date.now()}` }, me).catch(fail);
+    delete out.announce;
+    return;
+  }
+  if (action === "location.set") return arrivals(trip, me, body);
+
+  let what = "";
+  switch (action) {
+    case "stop.add": what = `added ${String(body.name ?? "a stop")}`; break;
+    case "stop.update": {
+      const n = nameOf("stops", body.id);
+      const keys = Object.keys(body).filter(k => !["id", "action", "tripId"].includes(k));
+      what = keys.every(k => k === "lat" || k === "lng") ? `moved ${n} on the map` : `changed ${n}`;
+      break;
+    }
+    case "stop.delete": what = `removed ${before || "a stop"}`; break;
+    case "stop.reorder": case "stop.reverse": what = "changed the order of the stops"; break;
+    case "idea.promote": what = "added an idea to the route"; break;
+    case "event.add": what = `added "${String(body.title ?? "a plan")}" to the timeline`; break;
+    case "event.update": case "event.delete": what = "changed the timeline"; break;
+    case "booking.add": what = `added the booking ${String(body.title ?? "")}`.trim(); break;
+    case "booking.update": what = body.status === "booked" || body.status === "paid" ? `booked ${nameOf("bookings", body.id, "title")}` : "updated the bookings"; break;
+    case "booking.delete": what = `removed the booking ${before ?? ""}`.trim(); break;
+    case "trip.update": what = "changed the trip details"; break;
+  }
+  if (what) planChanged(trip.id, trip.name, me, whoIs(me), what);
+}
+
+/** "The Beast reached Mew Lake": once per car (or person) per stop, when they come within half a km of it. */
+function arrivals(trip: Trip, userId: number, body: Body) {
+  const here = { lat: Number(body.lat), lng: Number(body.lng) };
+  if (!Number.isFinite(here.lat) || !Number.isFinite(here.lng)) return;
+  const stops = db.prepare("SELECT id, name, lat, lng FROM stops WHERE trip_id = ? AND kind != 'start'").all(trip.id) as { id: number; name: string; lat: number; lng: number }[];
+  const at = stops.find(s => kmBetween(s, here) < 0.5);
+  if (!at) return;
+  const car = db.prepare("SELECT c.id, c.name, c.emoji FROM trip_members m JOIN cars c ON c.id = m.car_id WHERE m.trip_id = ? AND m.user_id = ?").get(trip.id, userId) as { id: number; name: string; emoji: string } | undefined;
+  const key = car ? `arrive:${trip.id}:car${car.id}:${at.id}` : `arrive:${trip.id}:u${userId}:${at.id}`;
+  if (!firstTime(key)) return;
+  const who = car ? `${car.emoji} ${car.name}` : whoIs(userId);
+  notifyTrip(trip.id, "trip", { title: `${who} made it to ${at.name}`, body: trip.name, url: "/", tag: `arrive-${at.id}` }, userId)
+    .catch(e => console.warn("[push]", (e as Error).message));
 }

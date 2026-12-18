@@ -225,6 +225,27 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_sign_ins_user ON sign_ins(user_id, at);
   `,
+  // 2: phone notifications, and a private calendar link per trip.
+  `
+  CREATE TABLE push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_push_user ON push_subscriptions(user_id);
+  -- Which notifications each person wants: plan changes, reminders, on-the-trip alerts.
+  ALTER TABLE users ADD COLUMN notify_plan INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE users ADD COLUMN notify_reminders INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE users ADD COLUMN notify_trip INTEGER NOT NULL DEFAULT 1;
+  -- Reminders and arrivals already sent, so each goes out once.
+  CREATE TABLE notices_sent (
+    key TEXT PRIMARY KEY,
+    at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  ALTER TABLE trips ADD COLUMN calendar_token TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 /** Opens the database and brings its tables up to date. */

@@ -3,7 +3,9 @@
 import { useState } from "react";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
+import CalendarLinks from "@/app/components/CalendarLinks";
 import StopEditor from "@/app/components/StopEditor";
+import { useWeather, WeatherChip } from "@/app/components/Weather";
 import { useLoadedTrip } from "@/app/components/TripContext";
 import { Empty, ErrorLine, Field, fmtDay, noFill, PageHead, useRun } from "@/app/components/ui";
 import { daysBetween, fmtKm, fmtMinutes } from "@/lib/calc";
@@ -21,6 +23,8 @@ export default function TimelinePage() {
   const { run, err } = useRun();
   const [editStop, setEditStop] = useState<Stop | null>(null);
   const [editEvent, setEditEvent] = useState<EventItem | { day: string } | null>(null);
+  const [calendar, setCalendar] = useState(false);
+  const weather = useWeather(trip.id, stops);
 
   if (!trip.timeline_on && !perms.planner) return <div className="page"><Empty title="No timeline for this trip" desc="The planners are keeping this one loose." /></div>;
 
@@ -53,6 +57,7 @@ export default function TimelinePage() {
   return (
     <div className="page page-narrow">
       <PageHead title="Timeline" sub={trip.timeline_on ? "Day by day. Times are optional." : "The timeline is off, so only planners see this page."}>
+        {(perms.member || trip.is_public) && days.length > 0 && <button className="btn btn-secondary btn-sm" onClick={() => setCalendar(true)}><Icon name="calendar" size={14} /> Add to calendar</button>}
         {perms.planner && <button className="btn btn-ghost btn-sm" onClick={() => run(() => act("trip.update", { timeline_on: !trip.timeline_on }))}>{trip.timeline_on ? "Turn timeline off" : "Turn timeline on"}</button>}
       </PageHead>
       <ErrorLine err={err} />
@@ -80,7 +85,7 @@ export default function TimelinePage() {
                     <span className="tl-time">{r.time || ""}</span>
                     {r.type === "stop" && (
                       <button type="button" className="tl-body" disabled={!perms.planner} onClick={() => setEditStop(r.stop)}>
-                        <b>{kindOf(r.stop.kind).emoji} {r.n}. {r.stop.name}</b>
+                        <b>{kindOf(r.stop.kind).emoji} {r.n}. {r.stop.name} <WeatherChip w={weather[r.stop.id]} /></b>
                         <span>{[r.stop.nights ? `${r.stop.nights} night${r.stop.nights === 1 ? "" : "s"}` : "", r.stop.depart_time ? `leave ${r.stop.depart_time}` : "", r.stop.notes].filter(Boolean).join(" · ")}</span>
                       </button>
                     )}
@@ -119,6 +124,7 @@ export default function TimelinePage() {
       )}
 
       {editStop && <StopEditor stop={editStop} onClose={() => setEditStop(null)} />}
+      {calendar && <Modal title="Add the trip to your calendar" onClose={() => setCalendar(false)}><CalendarLinks trip={trip} /></Modal>}
       {editEvent && <EventEditor item={editEvent} days={days} onClose={() => setEditEvent(null)} />}
     </div>
   );

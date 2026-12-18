@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-export interface Place { name: string; address: string; lat: number; lng: number; kind?: string }
+export interface Place { name: string; address: string; lat: number; lng: number; kind?: string; approx?: boolean }
 
 /** Type a place, pick it from the list. Searches OpenStreetMap through /api/geo, leaning toward `near`. */
 export default function PlaceSearch({ onPick, near, placeholder = "Search for a place, town or campground…", autoFocus }: {
@@ -53,7 +53,7 @@ export default function PlaceSearch({ onPick, near, placeholder = "Search for a 
             <li key={`${r.lat},${r.lng},${i}`}>
               <button type="button" onClick={() => pick(r)}>
                 <b>{r.name}</b>
-                <span>{r.address}</span>
+                <span>{r.address}{r.approx ? " · street only, drag to the house" : ""}</span>
               </button>
             </li>
           ))}

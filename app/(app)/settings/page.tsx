@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import NotificationsCard from "@/app/components/NotificationsCard";
 import { SignInsCard } from "@/app/components/OpsCards";
 import { useTrip } from "@/app/components/TripContext";
 import { Empty, ErrorLine, Field, noFill, PageHead } from "@/app/components/ui";
@@ -37,6 +38,8 @@ export default function SettingsPage() {
     <div className="page page-narrow">
       <PageHead title="Settings" sub={`Signed in as ${username}`} />
       {msg && (msg.ok ? <p className="settings-hint" role="status" style={{ marginBottom: 12 }}>{msg.text}</p> : <ErrorLine err={msg.text} />)}
+
+      <NotificationsCard />
 
       <div className="card" style={{ marginBottom: 20 }}>
         <h2 className="section-title">Your name</h2>

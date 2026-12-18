@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Icon from "@/app/components/Icon";
+import PlaceLinks from "@/app/components/PlaceLinks";
 import Modal from "@/app/components/Modal";
 import { useLoadedTrip } from "@/app/components/TripContext";
 import { Empty, ErrorLine, Field, fmtDay, noFill, PageHead, useMoney, useRun } from "@/app/components/ui";
@@ -47,8 +48,8 @@ export default function BookingsPage() {
                 {b.people != null && <span>{b.people} people</span>}
                 {b.vehicles != null && <span>{b.vehicles} vehicle{b.vehicles === 1 ? "" : "s"}</span>}
                 {b.cost != null && <span>{money(b.cost)}</span>}
-                {stop && <span>📍 {stop.name}</span>}
               </div>
+              {stop && <PlaceLinks compact lat={stop.lat} lng={stop.lng} name={b.title} address={stop.address || stop.name} />}
               {b.confirmation && <p className="booking-conf">Confirmation <code>{b.confirmation}</code></p>}
               {b.notes && <p className="row-body">{b.notes}</p>}
               <div className="flex gap-2" style={{ flexWrap: "wrap", marginTop: 8 }}>

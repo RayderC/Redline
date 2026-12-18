@@ -71,8 +71,18 @@ function Frame({ children }: { children: React.ReactNode }) {
   const tabs = items.filter(n => ["/", "/timeline", "/cars", "/costs"].includes(n.href)).slice(0, 4);
   const href = (h: string) => (["/trips", "/settings", "/admin"].includes(h) ? h : `${h}${q}`);
 
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    update();
+    window.addEventListener("online", update); window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
+
   async function logout() {
     await fetch("/api/logout", { method: "POST" }).catch(() => {});
+    // The saved (offline) copy of the plan goes too.
+    navigator.serviceWorker?.controller?.postMessage("clear");
     window.location.replace("/");
   }
 
@@ -110,6 +120,7 @@ function Frame({ children }: { children: React.ReactNode }) {
       </aside>
 
       <main className="dashboard-main has-tabbar">
+        {offline && <div className="offline-bar">📵 No connection. You&apos;re seeing the plan saved on this device; changes will need signal.</div>}
         {!me && <div className="guest-bar">You&apos;re looking at the plan. <Link href="/signup">Make an account</Link> to join in, or <Link href="/login">sign in</Link>.</div>}
         {tripParam && state && state.trip.status !== "current" && <div className="guest-bar">You&apos;re looking at a past trip. <Link href="/">Back to the current trip</Link></div>}
         {error && !state ? <div className="empty-state"><p className="empty-title">{error}</p><p className="empty-desc"><Link href="/" className="text-link">Go to the current trip</Link></p></div>

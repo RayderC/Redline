@@ -131,6 +131,7 @@ export function TripProvider({ me, tripParam, children }: { me: Me; tripParam: s
   }, [tripId, load]);
 
   const act = useCallback(async (action: string, body: Record<string, unknown> = {}) => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("No connection right now. Try again when you have signal.");
     const r = await fetch("/api/trip/act", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

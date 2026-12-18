@@ -9,9 +9,11 @@ export async function register() {
   const { nightlyBackup } = await import("./lib/backupCore");
   const { backupConfig } = await import("./lib/backup");
   const { checkForUpdate } = await import("./lib/updateCore");
+  const { sendReminders } = await import("./lib/reminders");
   const jobs = async () => {
     await nightlyBackup(backupConfig).catch((e) => console.error("[backup] nightly copy failed", e));
     await checkForUpdate("rayderc/redline");
+    await sendReminders().catch((e) => console.error("[reminders]", e));
   };
   setTimeout(jobs, 60_000).unref();
   setInterval(jobs, 60 * 60 * 1000).unref();

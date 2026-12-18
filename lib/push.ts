@@ -1,0 +1,94 @@
+// Phone and browser notifications (Web Push). The keys are made once and kept in site_config.
+// Each person picks what they get: plan changes, reminders, and on-the-trip alerts.
+import * as webpush from "web-push";
+import db, { getSiteConfig, setSiteConfigKey } from "./db";
+
+export function vapidPublicKey(): string {
+  const cfg = getSiteConfig();
+  let pub = cfg.VAPID_PUBLIC_KEY, priv = cfg.VAPID_PRIVATE_KEY;
+  if (!pub || !priv) {
+    const keys = webpush.generateVAPIDKeys();
+    pub = keys.publicKey; priv = keys.privateKey;
+    setSiteConfigKey("VAPID_PUBLIC_KEY", pub);
+    setSiteConfigKey("VAPID_PRIVATE_KEY", priv);
+  }
+  webpush.setVapidDetails("mailto:notifications@redline.invalid", pub, priv);
+  return pub;
+}
+
+// Only real browser push services, so nobody can make this server send signed requests elsewhere.
+const PUSH_HOSTS = ["fcm.googleapis.com", "android.googleapis.com", "push.services.mozilla.com", "notify.windows.com", "push.apple.com"];
+export function isPushEndpoint(endpoint: unknown): endpoint is string {
+  if (typeof endpoint !== "string" || endpoint.length > 2000) return false;
+  try {
+    const u = new URL(endpoint);
+    const h = u.hostname.toLowerCase();
+    return u.protocol === "https:" && PUSH_HOSTS.some(p => h === p || h.endsWith(`.${p}`));
+  } catch { return false; }
+}
+
+export type NoticeKind = "plan" | "reminders" | "trip";
+export type Notice = { title: string; body: string; url?: string; tag?: string };
+
+/** Sends to every device of the people on a trip who want this kind of notice. Gone devices are forgotten. */
+export async function notifyTrip(tripId: number, kind: NoticeKind, n: Notice, exceptUserId?: number | null): Promise<number> {
+  const col = kind === "plan" ? "notify_plan" : kind === "reminders" ? "notify_reminders" : "notify_trip";
+  const subs = db.prepare(`
+    SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
+    JOIN users u ON u.id = p.user_id
+    JOIN trip_members m ON m.user_id = u.id AND m.trip_id = ?
+    WHERE u.disabled = 0 AND u.${col} = 1 AND (? IS NULL OR u.id != ?)
+  `).all(tripId, exceptUserId ?? null, exceptUserId ?? null) as { endpoint: string; p256dh: string; auth: string }[];
+  return send(subs, n);
+}
+
+export async function notifyUser(userId: number, n: Notice): Promise<number> {
+  const subs = db.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?").all(userId) as { endpoint: string; p256dh: string; auth: string }[];
+  return send(subs, n);
+}
+
+async function send(subs: { endpoint: string; p256dh: string; auth: string }[], n: Notice): Promise<number> {
+  if (!subs.length) return 0;
+  vapidPublicKey();
+  let sent = 0;
+  await Promise.all(subs.map(async s => {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(n), { TTL: 12 * 3600, urgency: "normal" });
+      sent++;
+    } catch (e) {
+      const code = (e as { statusCode?: number }).statusCode;
+      if (code === 404 || code === 410) db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").run(s.endpoint);
+      else console.warn(`[push] failed (${code ?? "no answer"}): ${(e as Error).message}`);
+    }
+  }));
+  return sent;
+}
+
+/** True the first time a key is seen: reminders and arrivals go out once. */
+export function firstTime(key: string): boolean {
+  return db.prepare("INSERT OR IGNORE INTO notices_sent (key) VALUES (?)").run(key).changes > 0;
+}
+
+// ---------- plan changes, grouped ----------
+
+// Edits come in bursts (drag five stops around), so one person's changes are gathered for a minute and a half
+// and sent as one notice: "Rayder changed the plan: added Mew Lake, moved Huntsville and 3 more".
+const GROUP_MS = 90_000;
+const g = globalThis as unknown as { __redlinePlanBatches?: Map<string, { what: string[]; timer: NodeJS.Timeout }> };
+const batches = g.__redlinePlanBatches ?? (g.__redlinePlanBatches = new Map());
+
+export function planChanged(tripId: number, tripName: string, userId: number, who: string, what: string) {
+  const key = `${tripId}:${userId}`;
+  const b = batches.get(key);
+  if (b) { if (!b.what.includes(what)) b.what.push(what); return; }
+  const timer = setTimeout(() => {
+    const done = batches.get(key);
+    batches.delete(key);
+    if (!done?.what.length) return;
+    const list = done.what.length > 3 ? `${done.what.slice(0, 3).join(", ")} and ${done.what.length - 3} more` : done.what.join(", ");
+    notifyTrip(tripId, "plan", { title: `${who} changed the plan`, body: `${tripName}: ${list}`, url: "/", tag: `plan-${tripId}` }, userId)
+      .catch(e => console.warn("[push] plan notice:", (e as Error).message));
+  }, GROUP_MS);
+  timer.unref?.();
+  batches.set(key, { what: [what], timer });
+}

@@ -50,6 +50,8 @@ export interface Trip {
   id: number; name: string; description: string; start_date: string | null; end_date: string | null;
   status: "current" | "past" | "draft"; is_public: number; timeline_on: number; currency: string;
   fuel_price: number; diesel_price: number; kwh_price: number;
+  /** The secret in the trip's calendar link. Only people on the trip get it. */
+  calendar_token?: string;
 }
 
 export interface Member {

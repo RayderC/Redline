@@ -4,6 +4,7 @@ import { useState } from "react";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
 import PlaceSearch from "@/app/components/PlaceSearch";
+import PlaceLinks from "@/app/components/PlaceLinks";
 import { useLoadedTrip } from "@/app/components/TripContext";
 import { Empty, ErrorLine, Field, nameOf, noFill, PageHead, useRun } from "@/app/components/ui";
 import { kindOf, STOP_KINDS, type Idea, type StopKind } from "@/lib/types";
@@ -38,12 +39,13 @@ export default function IdeasPage() {
                 <span className="idea-emoji">{kindOf(i.kind).emoji}</span>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <h2 className="idea-title">{i.title}</h2>
-                  <p className="settings-hint">{i.address || (i.lat == null ? "No place on the map yet" : "")}{i.address ? " · " : ""}from {nameOf(members, i.created_by)}</p>
+                  <p className="settings-hint">{i.lat == null ? "No place on the map yet · " : ""}from {nameOf(members, i.created_by)}</p>
                 </div>
                 <button className={`vote${voted ? " on" : ""}`} onClick={() => run(() => act("idea.vote", { id: i.id, on: !voted }))} aria-pressed={voted} title={i.votes.map(v => nameOf(members, v)).join(", ")}>
                   ▲ <b>{i.votes.length}</b>
                 </button>
               </div>
+              {i.lat != null && i.lng != null && <PlaceLinks compact lat={i.lat} lng={i.lng} name={i.title} address={i.address} />}
               {i.notes && <p className="idea-notes">{i.notes}</p>}
               <div className="flex gap-2" style={{ flexWrap: "wrap", marginTop: 10 }}>
                 {i.url && <a className="btn btn-ghost btn-sm" href={i.url} target="_blank" rel="noreferrer"><Icon name="external" size={14} /> Link</a>}

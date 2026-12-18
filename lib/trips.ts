@@ -1,4 +1,5 @@
 // Trips, who's on them, and what each person may see and do.
+import crypto from "crypto";
 import db from "./db";
 import { versionOf } from "./live";
 import type { Booking, Car, Cost, EventItem, Idea, List, ListItem, LiveLocation, Member, Perms, Role, Stop, Trip, TripState, TripSummary } from "./types";
@@ -74,8 +75,17 @@ export function loadTrip(trip: Trip, viewer: Viewer | null | undefined): TripSta
 
   const me = viewer ? db.prepare("SELECT id, username, display_name FROM users WHERE id = ?").get(viewer.id) as { id: number; username: string; display_name: string } | undefined : undefined;
 
+  // The calendar link's secret is for people on the trip only; it's made the first time one of them looks.
+  let shown: Trip = { ...trip };
+  if (!perms.member) delete shown.calendar_token;
+  else if (!trip.calendar_token) {
+    const token = crypto.randomBytes(18).toString("base64url");
+    db.prepare("UPDATE trips SET calendar_token = ? WHERE id = ? AND calendar_token = ''").run(token, id);
+    shown = { ...trip, calendar_token: (db.prepare("SELECT calendar_token FROM trips WHERE id = ?").get(id) as { calendar_token: string }).calendar_token };
+  }
+
   const state: TripState = {
-    trip, version: versionOf(id), perms,
+    trip: shown, version: versionOf(id), perms,
     me: me ? { id: me.id, name: nameOf(me) } : null,
     members, stops, events, cars,
     costs: [], lists: [], ideas: [], bookings: [], locations: [],

@@ -3,6 +3,9 @@
 import { useMemo, useState } from "react";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
+import OfflineSave from "@/app/components/OfflineSave";
+import PlaceLinks from "@/app/components/PlaceLinks";
+import { useWeather, WeatherChip } from "@/app/components/Weather";
 import PlaceSearch, { type Place } from "@/app/components/PlaceSearch";
 import StopEditor from "@/app/components/StopEditor";
 import TripMap, { type MapPoint } from "@/app/components/TripMap";
@@ -13,7 +16,7 @@ import { bestSpot, carStats, fmtKm, fmtMinutes } from "@/lib/calc";
 import { kindOf, STOP_KINDS, type Stop, type StopKind } from "@/lib/types";
 
 /** A stop being added: shown on the map and in a card until it is saved or dropped. */
-interface Draft { lat: number; lng: number; name: string; address: string; kind: StopKind; index: number; looking: boolean }
+interface Draft { lat: number; lng: number; name: string; address: string; kind: StopKind; index: number; looking: boolean; approx?: boolean }
 
 /** The main page: the map, and the stops in order with the drive between each. */
 export default function MapPage() {
@@ -24,21 +27,23 @@ export default function MapPage() {
   const [selected, setSelected] = useState<number | null>(null);
   const [editing, setEditing] = useState<Stop | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [announce, setAnnounce] = useState<string | null>(null);
   const [showIdeas, setShowIdeas] = useState(true);
   const [settings, setSettings] = useState(false);
   const [dragId, setDragId] = useState<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
   const [fitKey, setFitKey] = useState("first");
 
+  const weather = useWeather(trip.id, stops);
   const gas = useMemo(() => carStats(state.cars, state.members, route?.km ?? 0, trip), [state.cars, state.members, route?.km, trip]);
   const gasTotal = gas.reduce((s, g) => s + g.cost, 0);
   const near = stops.length ? { lat: stops[stops.length - 1].lat, lng: stops[stops.length - 1].lng } : null;
 
   // Adding a stop: a search result or a click on the map opens a card; nothing is saved until "Add stop".
-  function startDraft(p: { lat: number; lng: number; name?: string; address?: string; kind?: string }, lookUp: boolean) {
+  function startDraft(p: { lat: number; lng: number; name?: string; address?: string; kind?: string; approx?: boolean }, lookUp: boolean) {
     const kind = (stops.length === 0 ? "start" : STOP_KINDS.some(k => k.id === p.kind) ? p.kind : "stop") as StopKind;
     setSelected(null);
-    setDraft({ lat: p.lat, lng: p.lng, name: p.name ?? "", address: p.address ?? "", kind, index: bestSpot(stops, p), looking: lookUp });
+    setDraft({ lat: p.lat, lng: p.lng, name: p.name ?? "", address: p.address ?? "", kind, index: bestSpot(stops, p), looking: lookUp, approx: p.approx });
     if (!lookUp) return;
     fetch(`/api/geo?reverse=1&lat=${p.lat}&lng=${p.lng}`).then(r => (r.ok ? r.json() : null)).catch(() => null).then((d: Place | null) => {
       setDraft(cur => cur && cur.lat === p.lat && cur.lng === p.lng ? {
@@ -75,7 +80,7 @@ export default function MapPage() {
           members={state.members} cars={state.cars} selected={selected} onSelect={id => { setDraft(null); setSelected(id); }}
           onMapClick={perms.planner ? (p: MapPoint) => startDraft(p, !p.name) : undefined}
           onMoveStop={perms.planner ? moveStop : undefined}
-          preview={draft} fitKey={`${trip.id}:${fitKey}`} />
+          preview={draft} onPreviewMove={(lat, lng) => setDraft(d => (d ? { ...d, lat, lng, approx: false, index: bestSpot(stops, { lat, lng }) } : d))} fitKey={`${trip.id}:${fitKey}`} />
         {draft && (
           <div className="draft-card" role="dialog" aria-label="Add a stop">
             <div className="draft-top">
@@ -84,6 +89,7 @@ export default function MapPage() {
               <button className="btn btn-ghost btn-sm" onClick={() => setDraft(null)} aria-label="Cancel"><Icon name="close" size={16} /></button>
             </div>
             {draft.address && <p className="settings-hint draft-addr">{draft.address}</p>}
+            {draft.approx && <p className="draft-approx">The street was found but not the house number. Drag the purple dot to the exact spot.</p>}
             <div className="chip-wrap draft-kinds">
               {STOP_KINDS.map(k => <button key={k.id} type="button" className={`filter-chip${draft.kind === k.id ? " filter-chip--active" : ""}`} onClick={() => setDraft({ ...draft, kind: k.id })}>{k.emoji} {k.label}</button>)}
             </div>
@@ -128,12 +134,15 @@ export default function MapPage() {
             <div className="flex gap-2" style={{ marginTop: 8, flexWrap: "wrap" }}>
               {stops.length > 2 && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { if (confirm("Flip the whole route around?")) run(() => act("stop.reverse")); }}><Icon name="swap" size={14} /> Reverse</button>}
               <button className="btn btn-ghost btn-sm" onClick={() => setFitKey(String(Date.now()))}><Icon name="locate" size={14} /> Show all</button>
+              {stops.length > 0 && <OfflineSave route={route} stops={stops} />}
+              <button className="btn btn-ghost btn-sm" onClick={() => setAnnounce("")}>📣 Message everyone</button>
             </div>
           </div>
         )}
         {!perms.planner && stops.length > 0 && (
-          <div className="flex gap-2" style={{ marginBottom: 10 }}>
+          <div className="flex gap-2" style={{ marginBottom: 10, flexWrap: "wrap" }}>
             <button className="btn btn-ghost btn-sm" onClick={() => setFitKey(String(Date.now()))}><Icon name="locate" size={14} /> Show all</button>
+            <OfflineSave route={route} stops={stops} />
           </div>
         )}
         {perms.member && state.ideas.some(i => i.lat != null && !i.stop_id) && (
@@ -167,6 +176,7 @@ export default function MapPage() {
                         <span className="stop-sub">
                           {s.day && <span className="mini-chip">{fmtDay(s.day)}{s.arrive_time ? ` · ${s.arrive_time}` : ""}</span>}
                           {s.nights > 0 && <span className="mini-chip">{s.nights} night{s.nights === 1 ? "" : "s"}</span>}
+                          <WeatherChip w={weather[s.id]} />
                           {!s.day && s.address && <span className="stop-addr">{s.address}</span>}
                         </span>
                       </span>
@@ -175,14 +185,14 @@ export default function MapPage() {
                   </div>
                   {open && (
                     <div className="stop-detail">
-                      {s.address && <p className="stop-addr">{s.address}</p>}
+                      <PlaceLinks lat={s.lat} lng={s.lng} name={s.name} address={s.address} />
+                      {weather[s.id]?.warn && <p className="draft-approx">⚠️ {weather[s.id].warn} forecast for this day.</p>}
                       {(s.arrive_time || s.depart_time) && <p className="settings-hint">{s.arrive_time && <>Arrive {s.arrive_time}</>}{s.arrive_time && s.depart_time && " · "}{s.depart_time && <>Leave {s.depart_time}</>}</p>}
                       {s.notes && <p className="stop-notes">{s.notes}</p>}
                       {state.bookings.filter(b => b.stop_id === s.id).map(b => (
                         <p key={b.id} className="settings-hint">🎟️ {b.title}: {b.status === "todo" ? "not booked yet" : b.status}{b.site ? ` · site ${b.site}` : ""}</p>
                       ))}
                       <div className="flex gap-2" style={{ flexWrap: "wrap", marginTop: 8 }}>
-                        <a className="btn btn-ghost btn-sm" href={`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}`} target="_blank" rel="noreferrer"><Icon name="external" size={14} /> Directions</a>
                         {s.url && <a className="btn btn-ghost btn-sm" href={s.url} target="_blank" rel="noreferrer"><Icon name="external" size={14} /> Website</a>}
                         {perms.planner && <>
                           <button className="btn btn-secondary btn-sm" onClick={() => setEditing(s)}><Icon name="edit" size={14} /> Edit</button>
@@ -204,6 +214,18 @@ export default function MapPage() {
       </aside>
 
       {editing && <StopEditor stop={editing} onClose={() => setEditing(null)} />}
+      {announce !== null && (
+        <Modal title="Message everyone" onClose={() => setAnnounce(null)} footer={
+          <button className="btn btn-primary" disabled={busy || !announce.trim()} onClick={async () => { if (await run(() => act("trip.announce", { text: announce }))) setAnnounce(null); }}>Send</button>}>
+          <div className="form-stack">
+            <p className="settings-hint">Goes to the phones of everyone on the trip who turned on &ldquo;On the trip&rdquo; notifications.</p>
+            <textarea className="form-input" rows={3} maxLength={300} autoFocus placeholder="Leaving the campsite in 10 minutes!" value={announce} onChange={e => setAnnounce(e.target.value)} />
+            <div className="chip-wrap">
+              {["Leaving in 10 minutes 🚗", "Gas stop next exit ⛽", "Food stop soon 🍔", "We're here! 🏕️"].map(t => <button key={t} type="button" className="filter-chip" onClick={() => setAnnounce(t)}>{t}</button>)}
+            </div>
+          </div>
+        </Modal>
+      )}
       {settings && <Modal title="Trip settings" onClose={() => setSettings(false)}><TripSettings onDone={() => setSettings(false)} /></Modal>}
     </div>
   );

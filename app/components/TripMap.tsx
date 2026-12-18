@@ -23,6 +23,8 @@ export interface MapProps {
   onMoveStop?: (stopId: number, lat: number, lng: number) => void;
   /** A place about to be added, shown as a pulsing pin. */
   preview?: { lat: number; lng: number } | null;
+  /** Lets the place about to be added be dragged to the exact spot. */
+  onPreviewMove?: (lat: number, lng: number) => void;
   /** Changes to this make the map fit everything again. */
   fitKey?: string;
   className?: string;
@@ -87,8 +89,8 @@ export default function TripMap(p: MapProps) {
   const [layer, setLayer] = useState<Layer>("dark");
   const [failed, setFailed] = useState(false);
   const fitted = useRef<string | null>(null);
-  const cb = useRef({ click: p.onMapClick, select: p.onSelect, move: p.onMoveStop });
-  useEffect(() => { cb.current = { click: p.onMapClick, select: p.onSelect, move: p.onMoveStop }; });
+  const cb = useRef({ click: p.onMapClick, select: p.onSelect, move: p.onMoveStop, preview: p.onPreviewMove });
+  useEffect(() => { cb.current = { click: p.onMapClick, select: p.onSelect, move: p.onMoveStop, preview: p.onPreviewMove }; });
 
   // MapLibre needs `window` and WebGL, so it loads in the browser only.
   useEffect(() => {
@@ -206,16 +208,19 @@ export default function TripMap(p: MapProps) {
   }, [ready, p.locations, p.members, p.cars]);
 
   // The place about to be added.
-  const pv = p.preview;
+  const pv = p.preview ? { lat: p.preview.lat, lng: p.preview.lng } : null;
+  const pvKey = pv ? `${pv.lat},${pv.lng}` : "";
   useEffect(() => {
     const m = map.current, mod = lib.current;
     if (!ready || !m || !mod) return;
     marks.current.preview?.remove();
     marks.current.preview = undefined;
     if (!pv) return;
-    marks.current.preview = new mod.Marker({ element: div("preview-pin", "") }).setLngLat([pv.lng, pv.lat]).addTo(m);
+    const mk = new mod.Marker({ element: div(`preview-pin${cb.current.preview ? " preview-move" : ""}`, ""), draggable: !!cb.current.preview }).setLngLat([pv.lng, pv.lat]).addTo(m);
+    mk.on("dragend", () => { const ll = mk.getLngLat(); cb.current.preview?.(ll.lat, ll.lng); });
+    marks.current.preview = mk;
     if (!m.getBounds().contains([pv.lng, pv.lat])) m.flyTo({ center: [pv.lng, pv.lat], zoom: Math.max(m.getZoom(), 9) });
-  }, [ready, pv]);
+  }, [ready, pvKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fit everything in view: at first, and whenever fitKey changes.
   useEffect(() => {
