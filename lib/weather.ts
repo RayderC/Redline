@@ -43,6 +43,7 @@ export async function forecasts(want: { id: number; lat: number; lng: number; da
     url.search = new URLSearchParams({
       latitude: chunk.map(c => c.lat.toFixed(3)).join(","), longitude: chunk.map(c => c.lng.toFixed(3)).join(","),
       daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+      temperature_unit: "fahrenheit",
       timezone: "auto", start_date: days[0], end_date: days[days.length - 1],
     }).toString();
     try {

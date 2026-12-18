@@ -8,7 +8,7 @@ import StopEditor from "@/app/components/StopEditor";
 import { useWeather, WeatherChip } from "@/app/components/Weather";
 import { useLoadedTrip } from "@/app/components/TripContext";
 import { Empty, ErrorLine, Field, fmtDay, noFill, PageHead, useRun } from "@/app/components/ui";
-import { daysBetween, fmtKm, fmtMinutes } from "@/lib/calc";
+import { daysBetween, fmtMiles, fmtMinutes } from "@/lib/calc";
 import { BOOKING_KINDS, kindOf, type EventItem, type Stop } from "@/lib/types";
 
 type Row =
@@ -76,7 +76,7 @@ export default function TimelinePage() {
                   <span className="tl-day-num">{range.includes(day) ? `Day ${range.indexOf(day) + 1}` : outside ? "Outside the trip dates" : `Day ${di + 1}`}</span>
                   <h2 className="tl-day-title">{fmtDay(day, { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}</h2>
                 </div>
-                {drive.km > 0 && <span className="mini-chip"><Icon name="car" size={12} /> {fmtKm(drive.km)} · {fmtMinutes(drive.min)}</span>}
+                {drive.km > 0 && <span className="mini-chip"><Icon name="car" size={12} /> {fmtMiles(drive.km)} · {fmtMinutes(drive.min)}</span>}
               </header>
               {rows.length === 0 && <p className="settings-hint tl-empty">Nothing planned yet.</p>}
               <ul className="tl-rows">

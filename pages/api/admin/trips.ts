@@ -28,7 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const old = currentTrip();
       db.prepare("UPDATE trips SET status = 'past' WHERE status = 'current'").run();
       const newId = Number(db.prepare("INSERT INTO trips (name, status, currency, fuel_price, diesel_price, kwh_price) VALUES (?, 'current', ?, ?, ?, ?)")
-        .run(name, old?.currency ?? "CAD", old?.fuel_price ?? 1.55, old?.diesel_price ?? 1.75, old?.kwh_price ?? 0.2).lastInsertRowid);
+        .run(name, "USD", old?.fuel_price ?? 0.8691, old?.diesel_price ?? 1.0012, old?.kwh_price ?? 0.17).lastInsertRowid);
       db.prepare(`INSERT INTO trip_members (trip_id, user_id, role)
         SELECT ?, u.id, CASE WHEN u.is_admin = 1 THEN 'planner' ELSE COALESCE((SELECT role FROM trip_members m WHERE m.trip_id = ? AND m.user_id = u.id), 'member') END
         FROM users u WHERE u.disabled = 0`).run(newId, old?.id ?? -1);

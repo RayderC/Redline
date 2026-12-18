@@ -25,8 +25,10 @@ export function ErrorLine({ err }: { err: string }) {
 export const nameOf = (members: Member[], id: number | null | undefined) =>
   id == null ? "Nobody" : members.find(m => m.user_id === id)?.name ?? "Someone who left";
 
+/** Money as US dollars. (Takes the trip so callers don't change if trips ever get their own currency again.) */
 export function useMoney(state: TripState) {
-  return useCallback((n: number) => fmtMoney(n, state.trip.currency || "CAD"), [state.trip.currency]);
+  void state;
+  return useCallback((n: number) => fmtMoney(n), []);
 }
 
 const WEEKDAY: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" };

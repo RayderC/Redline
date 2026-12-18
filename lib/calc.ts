@@ -10,11 +10,11 @@ export interface CarStats {
   car_id: number;
   people: number[];          // driver first, then passengers
   km: number;
-  amount: number;            // litres, or kWh for electric
-  unit: "L" | "kWh";
+  amount: number;            // US gallons, or kWh for electric
+  unit: "gal" | "kWh";
   cost: number;
   perPerson: number;
-  co2kg: number;
+  co2lb: number;
 }
 
 /** Everyone in a car: the driver plus whoever picked it. */
@@ -28,18 +28,19 @@ export function carPeople(car: Car, members: Member[]): number[] {
 export function carStats(cars: Car[], members: Member[], routeKm: number, trip: Pick<Trip, "fuel_price" | "diesel_price" | "kwh_price">): CarStats[] {
   return cars.map(car => {
     const people = carPeople(car, members);
-    const amount = Math.max(0, routeKm) * Math.max(0, car.economy) / 100;
+    const used = Math.max(0, routeKm) * Math.max(0, car.economy) / 100;   // litres, or kWh
     const price = car.fuel === "electric" ? trip.kwh_price : car.fuel === "diesel" ? trip.diesel_price : trip.fuel_price;
-    const cost = amount * price;
+    const cost = used * price;
+    const amount = car.fuel === "electric" ? used : used / L_PER_GAL;
     return {
       car_id: car.id,
       people,
       km: round2(routeKm),
       amount: round2(amount),
-      unit: car.fuel === "electric" ? "kWh" : "L",
+      unit: car.fuel === "electric" ? "kWh" : "gal",
       cost: round2(cost),
       perPerson: round2(cost / Math.max(1, people.length)),
-      co2kg: round2(amount * (CO2_PER_LITRE[car.fuel] ?? CO2_PER_LITRE.gas)),
+      co2lb: round2(used * (CO2_PER_LITRE[car.fuel] ?? CO2_PER_LITRE.gas) * 2.20462),
     };
   });
 }
@@ -98,8 +99,15 @@ export function daysBetween(start: string | null, end: string | null): string[] 
   return out;
 }
 
-export function fmtKm(km: number): string {
-  return km >= 100 ? `${Math.round(km).toLocaleString()} km` : `${km.toFixed(1)} km`;
+/** Distances are kept in km; everyone sees miles. */
+export const KM_PER_MI = 1.609344;
+/** Litres in a US gallon. Prices are kept per litre; everyone sees them per gallon. */
+export const L_PER_GAL = 3.785411784;
+export const kmToMi = (km: number) => km / KM_PER_MI;
+
+export function fmtMiles(km: number): string {
+  const mi = kmToMi(km);
+  return mi >= 100 ? `${Math.round(mi).toLocaleString("en-US")} mi` : `${mi.toFixed(1)} mi`;
 }
 
 export function fmtMinutes(min: number): string {
@@ -108,10 +116,16 @@ export function fmtMinutes(min: number): string {
   return h ? `${h} h ${String(m % 60).padStart(2, "0")} min` : `${m} min`;
 }
 
-export function fmtMoney(n: number, currency = "CAD"): string {
-  try { return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(n); }
-  catch { return `$${n.toFixed(2)}`; }
+/** All money is US dollars. */
+export function fmtMoney(n: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
 }
+
+/** Electric use is kept as kWh per 100 km; shown per 100 miles. */
+export const kwhKmToMi = (v: number) => Math.round(v * KM_PER_MI * 10) / 10;
+export const kwhMiToKm = (v: number) => Math.round((v / KM_PER_MI) * 100) / 100;
+export const perLToGal = (p: number) => Math.round(p * L_PER_GAL * 100) / 100;
+export const perGalToL = (p: number) => Math.round((p / L_PER_GAL) * 10000) / 10000;
 
 /** Fuel use is stored as litres per 100 km; people enter and see miles per (US) gallon. */
 const MPG_L100 = 235.215;

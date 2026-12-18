@@ -27,6 +27,12 @@ export interface MapProps {
   onPreviewMove?: (lat: number, lng: number) => void;
   /** Changes to this make the map fit everything again. */
   fitKey?: string;
+  /** Places found along the route: tap one to add it. */
+  finds?: { id: string; name: string; address: string; note: string; lat: number; lng: number }[];
+  findEmoji?: string;
+  onPickFind?: (id: string) => void;
+  /** The part of the map on screen (west, south, east, north), whenever it changes. */
+  onView?: (b: [number, number, number, number]) => void;
   className?: string;
 }
 
@@ -83,14 +89,14 @@ export default function TripMap(p: MapProps) {
   const el = useRef<HTMLDivElement>(null);
   const lib = useRef<typeof ML | null>(null);
   const map = useRef<ML.Map | null>(null);
-  const marks = useRef<{ stops: ML.Marker[]; ideas: ML.Marker[]; cars: ML.Marker[]; preview?: ML.Marker }>({ stops: [], ideas: [], cars: [] });
+  const marks = useRef<{ stops: ML.Marker[]; ideas: ML.Marker[]; cars: ML.Marker[]; finds: ML.Marker[]; preview?: ML.Marker }>({ stops: [], ideas: [], cars: [], finds: [] });
   const [ready, setReady] = useState(false);
   const [styleGen, setStyleGen] = useState(0);
   const [layer, setLayer] = useState<Layer>("dark");
   const [failed, setFailed] = useState(false);
   const fitted = useRef<string | null>(null);
-  const cb = useRef({ click: p.onMapClick, select: p.onSelect, move: p.onMoveStop, preview: p.onPreviewMove });
-  useEffect(() => { cb.current = { click: p.onMapClick, select: p.onSelect, move: p.onMoveStop, preview: p.onPreviewMove }; });
+  const cb = useRef({ click: p.onMapClick, select: p.onSelect, move: p.onMoveStop, preview: p.onPreviewMove, find: p.onPickFind, view: p.onView });
+  useEffect(() => { cb.current = { click: p.onMapClick, select: p.onSelect, move: p.onMoveStop, preview: p.onPreviewMove, find: p.onPickFind, view: p.onView }; });
 
   // MapLibre needs `window` and WebGL, so it loads in the browser only.
   useEffect(() => {
@@ -120,6 +126,9 @@ export default function TripMap(p: MapProps) {
           name, kind: hit ? kindFromClass(`${props.class ?? ""} ${props.subclass ?? ""}`) : undefined,
         });
       });
+      const view = () => { const b = m.getBounds(); cb.current.view?.([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]); };
+      m.on("moveend", view);
+      m.once("load", view);
       map.current = m;
       setReady(true);
     })();
@@ -191,6 +200,19 @@ export default function TripMap(p: MapProps) {
         .addTo(m));
   }, [ready, p.ideas, p.showIdeas]);
 
+  // Places found along the route.
+  useEffect(() => {
+    const m = map.current, mod = lib.current;
+    if (!ready || !m || !mod) return;
+    marks.current.finds.forEach(x => x.remove());
+    marks.current.finds = (p.finds ?? []).map(f => {
+      const el = div("find-pin", p.findEmoji ?? "📍");
+      el.title = `${f.name}${f.note ? ` (${f.note})` : ""}`;
+      el.addEventListener("click", e => { e.stopPropagation(); cb.current.find?.(f.id); });
+      return new mod.Marker({ element: el }).setLngLat([f.lng, f.lat]).addTo(m);
+    });
+  }, [ready, p.finds, p.findEmoji]);
+
   // Live cars.
   useEffect(() => {
     const m = map.current, mod = lib.current;
@@ -202,7 +224,7 @@ export default function TripMap(p: MapProps) {
       const stale = Date.now() - Date.parse(loc.at) > 15 * 60_000;
       return new mod.Marker({ element: div(`car-pin${stale ? " car-stale" : ""}`, car?.emoji ?? "🙂", `--car:${car?.color ?? "#22d3ee"}`) })
         .setLngLat([loc.lng, loc.lat])
-        .setPopup(new mod.Popup({ offset: 20, closeButton: false }).setHTML(`<b>${esc(who?.name ?? "Someone")}</b>${car ? ` · ${esc(car.name)}` : ""}<br><span class="pop-sub">${ago(loc.at)}${loc.speed ? ` · ${Math.round(loc.speed * 3.6)} km/h` : ""}</span>`))
+        .setPopup(new mod.Popup({ offset: 20, closeButton: false }).setHTML(`<b>${esc(who?.name ?? "Someone")}</b>${car ? ` · ${esc(car.name)}` : ""}<br><span class="pop-sub">${ago(loc.at)}${loc.speed ? ` · ${Math.round(loc.speed * 2.23694)} mph` : ""}</span>`))
         .addTo(m);
     });
   }, [ready, p.locations, p.members, p.cars]);

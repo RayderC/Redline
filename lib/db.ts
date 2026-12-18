@@ -48,7 +48,7 @@ const MIGRATIONS: string[] = [
     status TEXT NOT NULL DEFAULT 'current',
     is_public INTEGER NOT NULL DEFAULT 1,
     timeline_on INTEGER NOT NULL DEFAULT 1,
-    currency TEXT NOT NULL DEFAULT 'CAD',
+    currency TEXT NOT NULL DEFAULT 'CAD',      -- always USD now (migration 3)
     fuel_price REAL NOT NULL DEFAULT 1.55,     -- per litre
     diesel_price REAL NOT NULL DEFAULT 1.75,
     kwh_price REAL NOT NULL DEFAULT 0.20,
@@ -245,6 +245,13 @@ const MIGRATIONS: string[] = [
     at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   ALTER TABLE trips ADD COLUMN calendar_token TEXT NOT NULL DEFAULT '';
+  `,
+  // 3: everything in US dollars. Trips still on the old Canadian default prices get US ones
+  // (prices stay stored per litre: $3.29/gal gas, $3.79/gal diesel, $0.17/kWh).
+  `
+  UPDATE trips SET fuel_price = 0.8691, diesel_price = 1.0012, kwh_price = 0.17
+    WHERE fuel_price = 1.55 AND diesel_price = 1.75 AND kwh_price = 0.2;
+  UPDATE trips SET currency = 'USD';
   `,
 ];
 

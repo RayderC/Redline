@@ -189,3 +189,48 @@ export function SsoSetup({ appName }: { appName: string }) {
     </div>
   );
 }
+
+interface MapboxStatus { on: boolean; hint: string | null; fromEnv: boolean }
+
+/** Optional Mapbox token: much better at finding exact house addresses. */
+export function MapboxSetup() {
+  const [s, setS] = useState<MapboxStatus | null>(null);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  useEffect(() => { call<MapboxStatus>("/api/admin/mapbox").then(setS).catch(() => {}); }, []);
+  if (!s) return null;
+  const save = async (body: object, ok: string) => {
+    setMsg(null); setBusy(true);
+    try { setS(await call<MapboxStatus>("/api/admin/mapbox", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })); setToken(""); setMsg({ text: ok, ok: true }); }
+    catch (e) { setMsg({ text: (e as Error).message, ok: false }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="card ops-card" id="mapbox-setup">
+      <div className="ops-head"><h2 className="ops-title">Address search (Mapbox)</h2><span className={`ops-badge${s.on ? " on" : ""}`}>{s.on ? "On" : "Off"}</span></div>
+      <p className="ops-hint">
+        Optional. The free map data misses a lot of house numbers. With a Mapbox token, typed addresses land on the exact house.
+        Mapbox is free up to 100,000 searches a month, far more than a trip uses.
+      </p>
+      {!s.on && (
+        <ol className="ops-hint" style={{ paddingLeft: 18, margin: "6px 0" }}>
+          <li>Make a free account at <a className="text-link" href="https://account.mapbox.com/auth/signup/" target="_blank" rel="noreferrer">mapbox.com</a>.</li>
+          <li>Open <a className="text-link" href="https://console.mapbox.com/account/access-tokens/" target="_blank" rel="noreferrer">Tokens</a> and copy the <b>Default public token</b> (it starts with <code>pk.</code>).</li>
+          <li>Paste it here and press Save. Redline checks it first.</li>
+        </ol>
+      )}
+      <p className="ops-hint">{s.on ? <>On (token ending in {s.hint}).{s.fromEnv ? " Set on the container, so change it there." : ""}</> : "Off: using the free map data only."}</p>
+      {!s.fromEnv && (
+        <div className="ops-form">
+          <input data-bwignore="true" data-1p-ignore="true" data-lpignore="true" autoComplete="off" className="form-input" aria-label="Mapbox token" placeholder="pk.eyJ1Ijoi…" value={token} onChange={e => setToken(e.target.value)} />
+          <div className="ops-actions">
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy || !token.trim()} onClick={() => save({ token }, "Saved. Address searches now use Mapbox first.")}>{busy ? "Checking…" : "Save"}</button>
+            {s.on && <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => save({ off: true }, "Removed.")}>Remove</button>}
+          </div>
+        </div>
+      )}
+      {msg && <p className={msg.ok ? "ops-hint" : "form-error"} role="status">{msg.text}</p>}
+    </div>
+  );
+}

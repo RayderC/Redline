@@ -33,7 +33,7 @@ function validateValue(key: string, value: string): string | null {
 
 /** The private push key has no reason to leave the server, even to an admin's browser. */
 function visibleConfig() {
-  const { VAPID_PRIVATE_KEY: _private, ...rest } = getSiteConfig();
+  const { VAPID_PRIVATE_KEY: _private, mapbox_token: _mapbox, ...rest } = getSiteConfig();
   return rest;
 }
 

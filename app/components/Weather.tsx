@@ -33,7 +33,7 @@ export function useWeather(tripId: number, stops: Stop[]): Record<number, DayWea
 
 export function WeatherChip({ w }: { w?: DayWeather }) {
   if (!w) return null;
-  const title = `${w.max}° / ${w.min}°, ${w.rain}% chance of rain${w.warn ? `: ${w.warn}` : ""}`;
+  const title = `High ${w.max}°F, low ${w.min}°F, ${w.rain}% chance of rain${w.warn ? `: ${w.warn}` : ""}`;
   return (
     <span className={`mini-chip weather-chip${w.warn ? " weather-warn" : ""}`} title={title}>
       {emoji(w.code)} {w.max}°/{w.min}°{w.rain >= 30 ? ` · ${w.rain}%` : ""}{w.warn ? " ⚠️" : ""}

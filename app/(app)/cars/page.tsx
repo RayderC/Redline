@@ -6,7 +6,7 @@ import Modal from "@/app/components/Modal";
 import { shareKey } from "@/app/components/LocationSharer";
 import { useLoadedTrip } from "@/app/components/TripContext";
 import { Empty, ErrorLine, Field, nameOf, noFill, PageHead, useMoney, useRun } from "@/app/components/ui";
-import { carPeople, carStats, fmtKm, l100ToMpg, mpgToL100 } from "@/lib/calc";
+import { carPeople, carStats, fmtMiles, kwhKmToMi, kwhMiToKm, l100ToMpg, mpgToL100, perLToGal } from "@/lib/calc";
 import type { Car, Fuel } from "@/lib/types";
 
 const EMOJI = ["🚗", "🚙", "🛻", "🚐", "🏎️", "🚕", "🚓", "🚌", "🚚", "🏍️", "🚜", "🛺"];
@@ -28,12 +28,12 @@ export default function CarsPage() {
   // Ranks: cheapest per person, greenest, and the most people.
   const ranked = [...stats].filter(s => s.people.length).sort((a, b) => a.perPerson - b.perPerson);
   const cheapest = ranked[0]?.car_id;
-  const greenest = [...stats].sort((a, b) => a.co2kg - b.co2kg)[0]?.car_id;
+  const greenest = [...stats].sort((a, b) => a.co2lb - b.co2lb)[0]?.car_id;
   const fullest = [...stats].sort((a, b) => b.people.length - a.people.length)[0];
 
   return (
     <div className="page">
-      <PageHead title="Cars" sub={route?.km ? `Every car drives the whole route: ${fmtKm(route.km)}.` : "Add stops to see each car's gas."}>
+      <PageHead title="Cars" sub={route?.km ? `Every car drives the whole route: ${fmtMiles(route.km)}.` : "Add stops to see each car's gas."}>
         {perms.member && <button className="btn btn-primary btn-sm" onClick={() => setEditing("new")}><Icon name="plus" size={14} /> Add your car</button>}
       </PageHead>
       <ErrorLine err={err} />
@@ -55,7 +55,7 @@ export default function CarsPage() {
                   <span className="car-emoji">{c.emoji}</span>
                   <div style={{ minWidth: 0 }}>
                     <h2 className="car-name">{c.name}</h2>
-                    <p className="settings-hint">{c.model || "Car"} · {c.fuel === "electric" ? `${c.economy} kWh/100 km` : `${Math.round(l100ToMpg(c.economy))} MPG`}{c.fuel !== "gas" ? ` · ${c.fuel}` : ""}</p>
+                    <p className="settings-hint">{c.model || "Car"} · {c.fuel === "electric" ? `${kwhKmToMi(c.economy)} kWh/100 mi` : `${Math.round(l100ToMpg(c.economy))} MPG`}{c.fuel !== "gas" ? ` · ${c.fuel}` : ""}</p>
                   </div>
                   <div className="car-badges">
                     {c.id === cheapest && cars.length > 1 && <span className="badge badge-green" title="Cheapest gas per person">💰 cheapest</span>}
@@ -72,7 +72,7 @@ export default function CarsPage() {
                   <div><b>{s.amount ? `${s.amount} ${s.unit}` : "—"}</b><span>{c.fuel === "electric" ? "charging" : "fuel"}</span></div>
                   <div><b>{s.cost ? money(s.cost) : "—"}</b><span>gas total</span></div>
                   <div><b>{s.cost ? money(s.perPerson) : "—"}</b><span>each ({people.length || 1})</span></div>
-                  <div><b>{s.co2kg ? `${Math.round(s.co2kg)} kg` : c.fuel === "electric" ? "0 kg" : "—"}</b><span>CO₂</span></div>
+                  <div><b>{s.co2lb ? `${Math.round(s.co2lb)} lb` : c.fuel === "electric" ? "0 lb" : "—"}</b><span>CO₂</span></div>
                 </div>
                 {perms.member && (
                   <div className="flex gap-2" style={{ flexWrap: "wrap", marginTop: 12 }}>
@@ -104,14 +104,14 @@ export default function CarsPage() {
                       <td>{s.amount} {s.unit}</td>
                       <td>{money(s.cost)}</td>
                       <td><b>{money(s.perPerson)}</b></td>
-                      <td>{Math.round(s.co2kg)} kg</td>
+                      <td>{Math.round(s.co2lb)} lb</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-          <p className="settings-hint" style={{ marginTop: 8 }}>Estimates from each car&apos;s fuel use and the trip&apos;s prices ({money(trip.fuel_price)}/L gas, {money(trip.diesel_price)}/L diesel, {money(trip.kwh_price)}/kWh). Log what you really spend under Costs.</p>
+          <p className="settings-hint" style={{ marginTop: 8 }}>Estimates from each car&apos;s fuel use and the trip&apos;s prices ({money(perLToGal(trip.fuel_price))}/gal gas, {money(perLToGal(trip.diesel_price))}/gal diesel, {money(trip.kwh_price)}/kWh). Log what you really spend under Costs.</p>
         </div>
       )}
 
@@ -134,14 +134,14 @@ function CarEditor({ car, onClose }: { car: Car | null; onClose: () => void }) {
   const { run, err, busy } = useRun();
   const [f, setF] = useState({
     name: car?.name ?? "", model: car?.model ?? "", emoji: car?.emoji ?? "🚗", color: car?.color ?? COLORS[state.cars.length % COLORS.length],
-    fuel: (car?.fuel ?? "gas") as Fuel, economy: car ? String(car.fuel === "electric" ? car.economy : l100ToMpg(car.economy)) : "25", seats: String(car?.seats ?? 5), driver_id: car?.driver_id ?? null as number | null,
+    fuel: (car?.fuel ?? "gas") as Fuel, economy: car ? String(car.fuel === "electric" ? kwhKmToMi(car.economy) : l100ToMpg(car.economy)) : "25", seats: String(car?.seats ?? 5), driver_id: car?.driver_id ?? null as number | null,
   });
   const set = (k: keyof typeof f, v: unknown) => setF(p => ({ ...p, [k]: v }));
 
   async function save() {
     // MPG on screen, litres per 100 km in the database (what the gas maths uses).
     const n = Number(f.economy);
-    const economy = f.fuel === "electric" || !(n > 0) ? f.economy : mpgToL100(n);
+    const economy = !(n > 0) ? f.economy : f.fuel === "electric" ? kwhMiToKm(n) : mpgToL100(n);
     const body = { name: f.name, model: f.model, emoji: f.emoji, color: f.color, fuel: f.fuel, economy, seats: f.seats, ...(car ? { id: car.id, driver_id: f.driver_id } : {}) };
     if (await run(() => act(car ? "car.update" : "car.add", body))) onClose();
   }
@@ -164,12 +164,12 @@ function CarEditor({ car, onClose }: { car: Car | null; onClose: () => void }) {
           <div className="chip-wrap">
             {(["gas", "diesel", "electric"] as Fuel[]).map(x => <button key={x} type="button" className={`filter-chip${f.fuel === x ? " filter-chip--active" : ""}`} onClick={() => setF(p => {
               const n = Number(p.economy), wasEv = p.fuel === "electric", isEv = x === "electric";
-              return { ...p, fuel: x, economy: wasEv === isEv || !(n > 0) ? p.economy : isEv ? "18" : "25" };
+              return { ...p, fuel: x, economy: wasEv === isEv || !(n > 0) ? p.economy : isEv ? "30" : "25" };
             })}>{x === "gas" ? "⛽ Gas" : x === "diesel" ? "🛢️ Diesel" : "🔌 Electric"}</button>)}
           </div>
         </Field>
         <div className="form-row">
-          <Field label={f.fuel === "electric" ? "kWh per 100 km (battery use)" : "MPG (miles per gallon)"} htmlFor="car-eco" hint={f.fuel === "electric" ? "Most EVs: 15–22" : "Small car ~35, SUV ~24, truck ~18"}>
+          <Field label={f.fuel === "electric" ? "kWh per 100 miles (battery use)" : "MPG (miles per gallon)"} htmlFor="car-eco" hint={f.fuel === "electric" ? "Most EVs: 25–35" : "Small car ~35, SUV ~24, truck ~18"}>
             <input id="car-eco" inputMode="decimal" className="form-input" value={f.economy} onChange={e => set("economy", e.target.value)} />
           </Field>
           <Field label="Seats" htmlFor="car-seats"><input id="car-seats" type="number" min={1} max={60} className="form-input" value={f.seats} onChange={e => set("seats", e.target.value)} /></Field>

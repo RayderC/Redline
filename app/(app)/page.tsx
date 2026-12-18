@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
 import OfflineSave from "@/app/components/OfflineSave";
@@ -12,7 +12,7 @@ import TripMap, { type MapPoint } from "@/app/components/TripMap";
 import TripSettings from "@/app/components/TripSettings";
 import { useLoadedTrip } from "@/app/components/TripContext";
 import { ErrorLine, fmtDay, fmtRange, useMoney, useRun } from "@/app/components/ui";
-import { bestSpot, carStats, fmtKm, fmtMinutes } from "@/lib/calc";
+import { bestSpot, carStats, fmtMiles, fmtMinutes } from "@/lib/calc";
 import { kindOf, STOP_KINDS, type Stop, type StopKind } from "@/lib/types";
 
 /** A stop being added: shown on the map and in a card until it is saved or dropped. */
@@ -28,6 +28,7 @@ export default function MapPage() {
   const [editing, setEditing] = useState<Stop | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [announce, setAnnounce] = useState<string | null>(null);
+  const finder = useFinder(route?.line ?? null);
   const [showIdeas, setShowIdeas] = useState(true);
   const [settings, setSettings] = useState(false);
   const [dragId, setDragId] = useState<number | null>(null);
@@ -80,6 +81,8 @@ export default function MapPage() {
           members={state.members} cars={state.cars} selected={selected} onSelect={id => { setDraft(null); setSelected(id); }}
           onMapClick={perms.planner ? (p: MapPoint) => startDraft(p, !p.name) : undefined}
           onMoveStop={perms.planner ? moveStop : undefined}
+          finds={finder.finds} findEmoji={finder.emoji} onView={finder.setView}
+          onPickFind={perms.planner ? id => { const f = finder.finds.find(x => x.id === id); if (f) startDraft({ ...f, address: [f.address, f.note].filter(Boolean).join(" · ") }, false); } : undefined}
           preview={draft} onPreviewMove={(lat, lng) => setDraft(d => (d ? { ...d, lat, lng, approx: false, index: bestSpot(stops, { lat, lng }) } : d))} fitKey={`${trip.id}:${fitKey}`} />
         {draft && (
           <div className="draft-card" role="dialog" aria-label="Add a stop">
@@ -118,7 +121,7 @@ export default function MapPage() {
           {trip.description && <p className="trip-desc">{trip.description}</p>}
           <div className="trip-stats">
             <div><b>{stops.length}</b><span>stops</span></div>
-            <div><b>{route ? fmtKm(route.km) : "…"}</b><span>driving</span></div>
+            <div><b>{route ? fmtMiles(route.km) : "…"}</b><span>driving</span></div>
             <div><b>{route ? fmtMinutes(route.minutes) : "…"}</b><span>behind the wheel</span></div>
             <div><b>{state.cars.length ? money(gasTotal) : "—"}</b><span>gas, all cars</span></div>
           </div>
@@ -130,7 +133,8 @@ export default function MapPage() {
         {perms.planner && (
           <div className="add-stop">
             <PlaceSearch onPick={p => startDraft(p, false)} near={near} placeholder={stops.length ? "Add a stop: town, campground, gas station…" : "Where does the trip start?"} />
-            <p className="settings-hint" style={{ marginTop: 6 }}>Or click anywhere on the map. Drag a pin to move a stop.</p>
+            <p className="settings-hint" style={{ marginTop: 6 }}>Or click anywhere on the map, or paste a Google or Apple Maps link. Drag a pin to move a stop.</p>
+            {stops.length > 1 && route && <FindAlong finder={finder} />}
             <div className="flex gap-2" style={{ marginTop: 8, flexWrap: "wrap" }}>
               {stops.length > 2 && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { if (confirm("Flip the whole route around?")) run(() => act("stop.reverse")); }}><Icon name="swap" size={14} /> Reverse</button>}
               <button className="btn btn-ghost btn-sm" onClick={() => setFitKey(String(Date.now()))}><Icon name="locate" size={14} /> Show all</button>
@@ -204,7 +208,7 @@ export default function MapPage() {
                     </div>
                   )}
                   {leg && i < stops.length - 1 && (
-                    <div className="leg"><Icon name="car" size={13} /> {fmtKm(leg.km)} · {fmtMinutes(leg.minutes)}</div>
+                    <div className="leg"><Icon name="car" size={13} /> {fmtMiles(leg.km)} · {fmtMinutes(leg.minutes)}</div>
                   )}
                 </li>
               );
@@ -228,5 +232,57 @@ export default function MapPage() {
       )}
       {settings && <Modal title="Trip settings" onClose={() => setSettings(false)}><TripSettings onDone={() => setSettings(false)} /></Modal>}
     </div>
+  );
+}
+
+// ---------- Find along the route ----------
+
+const FINDS = [
+  { id: "gas", label: "Gas", emoji: "⛽", noun: "gas stations" },
+  { id: "camp", label: "Campgrounds", emoji: "⛺", noun: "campgrounds" },
+  { id: "food", label: "Food", emoji: "🍔", noun: "places to eat" },
+  { id: "rest", label: "Rest areas", emoji: "🅿️", noun: "rest stops" },
+] as const;
+interface Found { id: string; name: string; address: string; note: string; lat: number; lng: number; kind: string }
+
+function useFinder(line: [number, number][] | null) {
+  const [kind, setKind] = useState<(typeof FINDS)[number]["id"] | null>(null);
+  const [finds, setFinds] = useState<Found[]>([]);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const view = useRef<[number, number, number, number] | null>(null);
+  const setView = useCallback((b: [number, number, number, number]) => { view.current = b; }, []);
+  const run = useCallback(async (k: (typeof FINDS)[number]["id"] | null) => {
+    setKind(k); setFinds([]); setStatus("");
+    if (!k || !line || line.length < 2) return;
+    const meta = FINDS.find(f => f.id === k)!;
+    setBusy(true); setStatus(`Looking for ${meta.noun} along the route…`);
+    try {
+      const r = await fetch("/api/trip/nearby", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: k, line, view: view.current }) });
+      const d = await r.json().catch(() => null);
+      if (!r.ok) { setStatus(d?.message || "That search didn't work."); return; }
+      setFinds(d.finds);
+      setStatus(d.finds.length
+        ? `${d.finds.length}${d.more ? "+" : ""} ${meta.noun} along the route${view.current ? " in view" : ""}. Tap one on the map to add it.${d.more ? " Zoom in for more." : ""}`
+        : `No ${meta.noun} found along this part of the route. Zoom out and try again.`);
+    } catch { setStatus("Couldn't reach the server."); }
+    finally { setBusy(false); }
+  }, [line]);
+  const emoji = FINDS.find(f => f.id === kind)?.emoji;
+  return { kind, finds, status, busy, run, setView, emoji };
+}
+
+function FindAlong({ finder }: { finder: ReturnType<typeof useFinder> }) {
+  return (
+    <>
+      <div className="find-row">
+        <span className="find-label">Find along the route:</span>
+        {FINDS.map(f => (
+          <button key={f.id} type="button" className={`filter-chip${finder.kind === f.id ? " filter-chip--active" : ""}`} disabled={finder.busy}
+            onClick={() => finder.run(finder.kind === f.id ? null : f.id)}>{f.emoji} {f.label}</button>
+        ))}
+      </div>
+      {finder.status && <p className="find-status" role="status">{finder.status}{finder.kind && !finder.busy && <> <button type="button" className="text-link" style={{ background: "none", border: 0, padding: 0, cursor: "pointer" }} onClick={() => finder.run(null)}>Clear</button></>}</p>}
+    </>
   );
 }

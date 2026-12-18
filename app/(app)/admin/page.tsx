@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminsOnly } from "@/app/components/AdminsOnly";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
-import { BackupsCard, SsoSetup, UpdateNotice } from "@/app/components/OpsCards";
+import { BackupsCard, MapboxSetup, SsoSetup, UpdateNotice } from "@/app/components/OpsCards";
 import { useTrip } from "@/app/components/TripContext";
 import { ErrorLine, Field, fmtRange, noFill, PageHead } from "@/app/components/ui";
 
@@ -96,6 +96,7 @@ export default function AdminPage() {
       </div>
 
       <TripsCard trips={trips} act={act} />
+      <MapboxSetup />
       <SsoSetup appName="Redline" />
       <BackupsCard />
 

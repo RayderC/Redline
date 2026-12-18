@@ -112,7 +112,7 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
           end_date: v => date(v, "The end date"),
           is_public: v => (bool(v) ? 1 : 0),
           timeline_on: v => (bool(v) ? 1 : 0),
-          currency: v => { const s = str(v, 3, "Currency").toUpperCase(); if (!/^[A-Z]{3}$/.test(s)) throw new ActionError("Currency is a 3-letter code, like CAD."); return s; },
+          currency: () => "USD",
           fuel_price: v => num(v, "Gas price", 0, 20),
           diesel_price: v => num(v, "Diesel price", 0, 20),
           kwh_price: v => num(v, "Charging price", 0, 10),

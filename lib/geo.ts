@@ -1,7 +1,7 @@
 // Place search (Photon, which finds places as you type; OpenStreetMap's Nominatim as a backup) and driving routes (the public OSRM server). Both are free and need
 // no account. Calls go from this server, never with anything about who's asking.
 import crypto from "crypto";
-import db from "./db";
+import db, { getSiteConfig } from "./db";
 import type { Route } from "./types";
 
 const UA = "Redline-trip-planner/0.1 (self-hosted)";
@@ -151,6 +151,10 @@ async function census(query: string): Promise<Place[]> {
 }
 
 async function findAddress(query: string, near?: { lat: number; lng: number }): Promise<Place[]> {
+  if (/^\d+[a-z]?\s+\S/i.test(query) && mapboxToken()) {
+    const mb = await mapbox(expand(query), near).catch(e => { console.warn("[mapbox]", (e as Error).message); return [] as Place[]; });
+    if (mb.some(p => !p.approx)) return mb;
+  }
   const asTyped = await photon(query, near).catch(() => [] as Place[]);
   if (asTyped.length) return asTyped;
   const full = expand(query);
@@ -191,7 +195,104 @@ async function findAddress(query: string, near?: { lat: number; lng: number }): 
 
 const kmBetween = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => haversineKm([a.lat, a.lng], [b.lat, b.lng]);
 
+// ---------- pasted links and coordinates ----------
+// A Google or Apple Maps link (long or short), or plain "37.77, -122.42", drops the exact spot.
+
+const LINK_HOST = /^(?:(?:www\.|maps\.)?google\.[a-z.]{2,6}|maps\.app\.goo\.gl|goo\.gl|maps\.apple\.com|maps\.apple|consent\.google\.com)$/i;
+const COORDS = /^\s*(-?\d{1,2}\.\d+)°?\s*[,\s]\s*(-?\d{1,3}\.\d+)°?\s*$/;
+const okPoint = (lat: number, lng: number) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0);
+
+/** Looks like something to read a spot out of, rather than words to search for. */
+export function isLinkOrCoords(q: string): boolean {
+  const s = q.trim();
+  if (COORDS.test(s)) return true;
+  try { const u = new URL(s); return u.protocol === "https:" && LINK_HOST.test(u.hostname); } catch { return false; }
+}
+
+/** The spot (and a name, if the link has one) in a maps link. Exported for the tests. */
+export function readMapsLink(href: string): { lat?: number; lng?: number; name?: string } {
+  const plain = href.match(COORDS);
+  if (plain) return { lat: Number(plain[1]), lng: Number(plain[2]) };
+  let u: URL;
+  try { u = new URL(href); } catch { return {}; }
+  if (u.hostname === "consent.google.com" && u.searchParams.get("continue")) return readMapsLink(u.searchParams.get("continue")!);
+  const all = decodeURIComponent(u.href.replace(/\+/g, " "));
+  const pair = (v: string | null) => { const m = v?.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/); return m ? { lat: Number(m[1]), lng: Number(m[2]) } : null; };
+  // Google's place pin (!3d…!4d…) is the exact spot; @lat,lng is only where the map was looking.
+  const pin = all.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+  let at: { lat: number; lng: number } | null = pin ? { lat: Number(pin[1]), lng: Number(pin[2]) } : null;
+  for (const k of ["q", "query", "ll", "coordinate", "daddr", "destination", "sll", "center"]) { if (!at) at = pair(u.searchParams.get(k)); }
+  if (!at) { const view = all.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/); if (view) at = { lat: Number(view[1]), lng: Number(view[2]) }; }
+  const placePath = all.match(/\/maps\/place\/([^/@]+)/);
+  const words = (v: string | null) => (v && !pair(v) ? v.trim() : "");
+  const name = (placePath ? placePath[1].trim() : "") || words(u.searchParams.get("name")) || words(u.searchParams.get("q")) || words(u.searchParams.get("query"))
+    || words(u.searchParams.get("address")) || words(u.searchParams.get("daddr")) || words(u.searchParams.get("destination"));
+  return { ...(at && okPoint(at.lat, at.lng) ? at : {}), ...(name ? { name: name.slice(0, 200) } : {}) };
+}
+
+/** Short links (maps.app.goo.gl/…) only say where to go next: follow them, staying on the maps sites. */
+async function unshorten(href: string): Promise<string> {
+  let url = href;
+  for (let i = 0; i < 5; i++) {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || !LINK_HOST.test(u.hostname)) break;
+    if (readMapsLink(url).lat != null) return url;
+    const r = await fetch(u, { redirect: "manual", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(6000) });
+    const next = r.headers.get("location");
+    if (!(r.status >= 300 && r.status < 400) || !next) break;
+    url = new URL(next, u).href;
+  }
+  return url;
+}
+
+async function fromLink(q: string, near?: { lat: number; lng: number }): Promise<Place[]> {
+  const s = q.trim();
+  const found = readMapsLink(COORDS.test(s) ? s : await unshorten(s).catch(() => s));
+  if (found.lat == null || found.lng == null) {
+    // A link with only a name or address in it: search for that.
+    return found.name ? searchPlaces(found.name, near) : [];
+  }
+  const at = await reversePlace(found.lat, found.lng).catch(() => null);
+  return [{
+    name: found.name || at?.name || "Dropped pin",
+    address: at?.address || `${found.lat.toFixed(5)}, ${found.lng.toFixed(5)}`,
+    lat: found.lat, lng: found.lng, kind: at?.kind,
+  }];
+}
+
+// ---------- Mapbox (optional, much better with house numbers) ----------
+
+/** The Mapbox token an admin pasted (or MAPBOX_TOKEN on the container). Empty: not used. */
+export function mapboxToken(): string {
+  return (process.env.MAPBOX_TOKEN || getSiteConfig().mapbox_token || "").trim();
+}
+
+interface MapboxFeature {
+  geometry: { coordinates: [number, number] };
+  properties: { name?: string; full_address?: string; place_formatted?: string; feature_type?: string; match_code?: { address_number?: string } };
+}
+
+/** Mapbox's address search. Throws "bad token" for a token Mapbox refuses. */
+export async function mapbox(query: string, near?: { lat: number; lng: number }, token = mapboxToken()): Promise<Place[]> {
+  if (!token) return [];
+  const url = new URL("https://api.mapbox.com/search/geocode/v6/forward");
+  url.search = new URLSearchParams({ q: query, access_token: token, limit: "5", country: "us,ca", language: "en" }).toString();
+  if (near) url.searchParams.set("proximity", `${near.lng},${near.lat}`);
+  const r = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(6000) });
+  if (r.status === 401 || r.status === 403) throw new Error("bad token");
+  if (!r.ok) throw new Error(`Mapbox answered ${r.status}`);
+  const d = (await r.json()) as { features?: MapboxFeature[] };
+  const typedHouse = /^\d/.test(query.trim());
+  return (d.features ?? []).map(f => {
+    const [lng, lat] = f.geometry.coordinates;
+    const pr = f.properties;
+    const exact = pr.feature_type === "address" && pr.match_code?.address_number !== "unmatched";
+    return { name: pr.name || pr.full_address || query, address: pr.place_formatted || pr.full_address || "", lat, lng, ...(typedHouse && !exact ? { approx: true } : {}) };
+  }).filter(p => okPoint(p.lat, p.lng));
+}
+
 export async function searchPlaces(q: string, near?: { lat: number; lng: number }): Promise<Place[]> {
+  if (isLinkOrCoords(q)) return fromLink(q.trim().slice(0, 2000), near);
   const query = q.trim().slice(0, 200);
   if (query.length < 2) return [];
   const key = `s:${query.toLowerCase()}:${near ? `${near.lat.toFixed(1)},${near.lng.toFixed(1)}` : ""}`;
