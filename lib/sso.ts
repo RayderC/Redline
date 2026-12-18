@@ -5,7 +5,7 @@ import db, { getSiteConfig, setSiteConfigKey } from "./db";
 import { getApiSession } from "./auth";
 import { recordSignIn } from "./signIns";
 import { joinCurrentTrip } from "./trips";
-import { accountForPass, amethystOrigin, isGoodSecret, noPassword, originFrom, verifyPass, type SsoAccount, type SsoAccounts, type SsoPass } from "./ssoCore";
+import { accountForPass, amethystOrigin, checkedVia, isGoodSecret, noPassword, originFrom, verifyPass, type SsoAccount, type SsoAccounts, type SsoPass } from "./ssoCore";
 
 export const SSO_APP = "redline";
 const COOKIE = "redline_sso_state";
@@ -32,7 +32,10 @@ export function startSso(req: NextApiRequest, res: NextApiResponse) {
   const origin = originOf(req);
   if (!cfg) return res.redirect(302, "/login?sso_error=Sign+in+with+Amethyst+isn%27t+set+up");
   const state = crypto.randomBytes(24).toString("base64url");
-  const to = new URL("/sso", cfg.url);
+  // A Hub link says where Amethyst is now, signed with the shared secret: follow it if it moved.
+  const via = checkedVia(cfg.secret, req.query.via, req.query.vsig);
+  if (via && via !== cfg.url && !cfg.fromEnv) saveSsoConfig({ url: via, secret: cfg.secret });
+  const to = new URL("/sso", via ?? cfg.url);
   to.search = new URLSearchParams({ app: SSO_APP, return: `${origin}/api/sso/callback`, state }).toString();
   res.setHeader("Set-Cookie", cookie(state, origin, 600));
   res.redirect(302, to.toString());
@@ -80,6 +83,7 @@ export async function finishSso(req: NextApiRequest, res: NextApiResponse) {
   let pass: SsoPass;
   try { pass = verifyPass(cfg.secret, req.query.token, { aud: origin, nonce: saved, app: SSO_APP }); }
   catch (e) { return fail((e as Error).message); }
+  if (pass.iss && pass.iss !== cfg.url && !cfg.fromEnv) saveSsoConfig({ url: pass.iss, secret: cfg.secret });
   let id: number;
   try { id = accountForPass(pass, accounts).id; }
   catch (e) { return fail((e as Error).message); }
