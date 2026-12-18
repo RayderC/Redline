@@ -1,0 +1,249 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Icon from "@/app/components/Icon";
+import Modal from "@/app/components/Modal";
+import { shareKey } from "@/app/components/LocationSharer";
+import { useLoadedTrip } from "@/app/components/TripContext";
+import { Empty, ErrorLine, Field, nameOf, noFill, PageHead, useMoney, useRun } from "@/app/components/ui";
+import { carPeople, carStats, fmtKm } from "@/lib/calc";
+import type { Car, Fuel } from "@/lib/types";
+
+const EMOJI = ["🚗", "🚙", "🛻", "🚐", "🏎️", "🚕", "🚓", "🚌", "🚚", "🏍️", "🚜", "🛺"];
+const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#22d3ee", "#3b82f6", "#a855f7", "#ec4899", "#e4e6f0", "#64748b"];
+
+/** The cars: who's in which, each one's gas estimate, a scoreboard, and live location sharing. */
+export default function CarsPage() {
+  const { state, route, act, me } = useLoadedTrip();
+  const { perms, cars, members, trip } = state;
+  const money = useMoney(state);
+  const { run, err, busy } = useRun();
+  const [editing, setEditing] = useState<Car | "new" | null>(null);
+
+  const stats = useMemo(() => carStats(cars, members, route?.km ?? 0, trip), [cars, members, route?.km, trip]);
+  const myCar = members.find(m => m.user_id === me?.id)?.car_id ?? null;
+  const unseated = members.filter(m => m.car_id == null && !cars.some(c => c.driver_id === m.user_id));
+  const canEdit = (c: Car) => perms.planner || c.created_by === me?.id || c.driver_id === me?.id;
+
+  // Ranks: cheapest per person, greenest, and the most people.
+  const ranked = [...stats].filter(s => s.people.length).sort((a, b) => a.perPerson - b.perPerson);
+  const cheapest = ranked[0]?.car_id;
+  const greenest = [...stats].sort((a, b) => a.co2kg - b.co2kg)[0]?.car_id;
+  const fullest = [...stats].sort((a, b) => b.people.length - a.people.length)[0];
+
+  return (
+    <div className="page">
+      <PageHead title="Cars" sub={route?.km ? `Every car drives the whole route: ${fmtKm(route.km)}.` : "Add stops to see each car's gas."}>
+        {perms.member && <button className="btn btn-primary btn-sm" onClick={() => setEditing("new")}><Icon name="plus" size={14} /> Add your car</button>}
+      </PageHead>
+      <ErrorLine err={err} />
+
+      {perms.member && trip.status === "current" && <ShareLocation />}
+
+      {cars.length === 0 ? (
+        <Empty title="No cars yet" desc={perms.member ? "Add the car you're bringing: its fuel use gives everyone a gas estimate." : "Nobody has added a car yet."} />
+      ) : (
+        <div className="car-grid">
+          {cars.map(c => {
+            const s = stats.find(x => x.car_id === c.id)!;
+            const people = carPeople(c, members);
+            const full = people.length >= c.seats;
+            const mine = myCar === c.id || c.driver_id === me?.id;
+            return (
+              <div key={c.id} className="card car-card" style={{ "--car": c.color } as React.CSSProperties}>
+                <div className="car-top">
+                  <span className="car-emoji">{c.emoji}</span>
+                  <div style={{ minWidth: 0 }}>
+                    <h2 className="car-name">{c.name}</h2>
+                    <p className="settings-hint">{c.model || "Car"} · {c.economy} {c.fuel === "electric" ? "kWh" : "L"}/100 km{c.fuel !== "gas" ? ` · ${c.fuel}` : ""}</p>
+                  </div>
+                  <div className="car-badges">
+                    {c.id === cheapest && cars.length > 1 && <span className="badge badge-green" title="Cheapest gas per person">💰 cheapest</span>}
+                    {c.id === greenest && cars.length > 1 && <span className="badge badge-cyan" title="Least CO2">🌱 greenest</span>}
+                    {fullest && c.id === fullest.car_id && fullest.people.length > 1 && cars.length > 1 && <span className="badge badge-purple" title="Most people">🎉 party car</span>}
+                  </div>
+                </div>
+                <div className="car-people">
+                  <span className="car-seat car-driver" title="Driver">🧑‍✈️ {c.driver_id != null ? nameOf(members, c.driver_id) : "No driver yet"}</span>
+                  {people.filter(id => id !== c.driver_id).map(id => <span key={id} className="car-seat">{nameOf(members, id)}</span>)}
+                  {Array.from({ length: Math.max(0, c.seats - people.length) }).map((_, i) => <span key={`e${i}`} className="car-seat car-empty">empty seat</span>)}
+                </div>
+                <div className="car-stats">
+                  <div><b>{s.amount ? `${s.amount} ${s.unit}` : "—"}</b><span>{c.fuel === "electric" ? "charging" : "fuel"}</span></div>
+                  <div><b>{s.cost ? money(s.cost) : "—"}</b><span>gas total</span></div>
+                  <div><b>{s.cost ? money(s.perPerson) : "—"}</b><span>each ({people.length || 1})</span></div>
+                  <div><b>{s.co2kg ? `${Math.round(s.co2kg)} kg` : c.fuel === "electric" ? "0 kg" : "—"}</b><span>CO₂</span></div>
+                </div>
+                {perms.member && (
+                  <div className="flex gap-2" style={{ flexWrap: "wrap", marginTop: 12 }}>
+                    {!mine && <button className="btn btn-secondary btn-sm" disabled={busy || full} onClick={() => run(() => act("car.join", { car_id: c.id }))}>{full ? "Full" : "Ride in this car"}</button>}
+                    {mine && c.driver_id !== me?.id && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => run(() => act("car.join", { car_id: null }))}>Leave this car</button>}
+                    {mine && c.driver_id == null && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => run(() => act("car.update", { id: c.id, driver_id: me!.id }))}>I&apos;ll drive</button>}
+                    {canEdit(c) && <button className="btn btn-ghost btn-sm" onClick={() => setEditing(c)}><Icon name="edit" size={14} /> Edit</button>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {stats.length > 1 && (
+        <div className="card" style={{ marginTop: 20 }}>
+          <h2 className="section-title">Scoreboard</h2>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead><tr><th>Car</th><th>People</th><th>Fuel</th><th>Gas</th><th>Each</th><th>CO₂</th></tr></thead>
+              <tbody>
+                {[...stats].sort((a, b) => a.perPerson - b.perPerson).map((s, i) => {
+                  const c = cars.find(x => x.id === s.car_id)!;
+                  return (
+                    <tr key={s.car_id}>
+                      <td>{i === 0 ? "🏆 " : ""}{c.emoji} {c.name}</td>
+                      <td>{s.people.length}</td>
+                      <td>{s.amount} {s.unit}</td>
+                      <td>{money(s.cost)}</td>
+                      <td><b>{money(s.perPerson)}</b></td>
+                      <td>{Math.round(s.co2kg)} kg</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="settings-hint" style={{ marginTop: 8 }}>Estimates from each car&apos;s fuel use and the trip&apos;s prices ({money(trip.fuel_price)}/L gas, {money(trip.diesel_price)}/L diesel, {money(trip.kwh_price)}/kWh). Log what you really spend under Costs.</p>
+        </div>
+      )}
+
+      {perms.member && unseated.length > 0 && cars.length > 0 && (
+        <div className="card" style={{ marginTop: 20 }}>
+          <h2 className="section-title">Not in a car yet</h2>
+          <div className="chip-wrap">{unseated.map(m => <span key={m.user_id} className="filter-chip">{m.name}</span>)}</div>
+          {perms.planner && <p className="settings-hint" style={{ marginTop: 8 }}>Planners can seat people from the car&apos;s Edit window.</p>}
+        </div>
+      )}
+
+      {editing && <CarEditor car={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+function CarEditor({ car, onClose }: { car: Car | null; onClose: () => void }) {
+  const { state, act } = useLoadedTrip();
+  const { perms, members } = state;
+  const { run, err, busy } = useRun();
+  const [f, setF] = useState({
+    name: car?.name ?? "", model: car?.model ?? "", emoji: car?.emoji ?? "🚗", color: car?.color ?? COLORS[state.cars.length % COLORS.length],
+    fuel: (car?.fuel ?? "gas") as Fuel, economy: String(car?.economy ?? 9), seats: String(car?.seats ?? 5), driver_id: car?.driver_id ?? null as number | null,
+  });
+  const set = (k: keyof typeof f, v: unknown) => setF(p => ({ ...p, [k]: v }));
+
+  async function save() {
+    const body = { name: f.name, model: f.model, emoji: f.emoji, color: f.color, fuel: f.fuel, economy: f.economy, seats: f.seats, ...(car ? { id: car.id, driver_id: f.driver_id } : {}) };
+    if (await run(() => act(car ? "car.update" : "car.add", body))) onClose();
+  }
+
+  return (
+    <Modal title={car ? `Edit ${car.name}` : "Add your car"} onClose={onClose} footer={
+      <div className="flex gap-2">
+        {car && <button className="btn btn-danger" onClick={async () => { if (confirm(`Remove ${car.name}? Everyone in it goes back to "not in a car".`) && await run(() => act("car.delete", { id: car.id }))) onClose(); }}>Remove</button>}
+        <button className="btn btn-primary" disabled={busy || !f.name.trim()} onClick={save}>{car ? "Save" : "Add car"}</button>
+      </div>}>
+      <div className="form-stack">
+        <ErrorLine err={err} />
+        <Field label="Name it" htmlFor="car-name" hint="Something fun: “The Beast”, “Sam's Civic”…"><input id="car-name" className="form-input" {...noFill} autoFocus value={f.name} onChange={e => set("name", e.target.value)} /></Field>
+        <Field label="Make and model" htmlFor="car-model"><input id="car-model" className="form-input" {...noFill} value={f.model} onChange={e => set("model", e.target.value)} placeholder="2015 Subaru Outback" /></Field>
+        <Field label="Look">
+          <div className="emoji-pick">{EMOJI.map(e => <button key={e} type="button" className={f.emoji === e ? "on" : ""} onClick={() => set("emoji", e)}>{e}</button>)}</div>
+          <div className="color-pick">{COLORS.map(c => <button key={c} type="button" aria-label={c} className={f.color === c ? "on" : ""} style={{ background: c }} onClick={() => set("color", c)} />)}</div>
+        </Field>
+        <Field label="Fuel">
+          <div className="chip-wrap">
+            {(["gas", "diesel", "electric"] as Fuel[]).map(x => <button key={x} type="button" className={`filter-chip${f.fuel === x ? " filter-chip--active" : ""}`} onClick={() => set("fuel", x)}>{x === "gas" ? "⛽ Gas" : x === "diesel" ? "🛢️ Diesel" : "🔌 Electric"}</button>)}
+          </div>
+        </Field>
+        <div className="form-row">
+          <Field label={f.fuel === "electric" ? "kWh / 100 km" : "L / 100 km"} htmlFor="car-eco" hint={f.fuel === "electric" ? "Most EVs: 15–22" : "Small car ~7, SUV ~10, truck ~13"}>
+            <input id="car-eco" inputMode="decimal" className="form-input" value={f.economy} onChange={e => set("economy", e.target.value)} />
+          </Field>
+          <Field label="Seats" htmlFor="car-seats"><input id="car-seats" type="number" min={1} max={60} className="form-input" value={f.seats} onChange={e => set("seats", e.target.value)} /></Field>
+        </div>
+        {car && (perms.planner || car.created_by === state.me?.id) && (
+          <Field label="Driver" htmlFor="car-driver">
+            <select id="car-driver" className="form-select" value={f.driver_id ?? ""} onChange={e => set("driver_id", e.target.value ? Number(e.target.value) : null)}>
+              <option value="">Nobody yet</option>
+              {members.map(m => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
+            </select>
+          </Field>
+        )}
+        {car && perms.planner && <SeatPeople car={car} />}
+      </div>
+    </Modal>
+  );
+}
+
+/** Planners can put anyone in this car. */
+function SeatPeople({ car }: { car: Car }) {
+  const { state, act } = useLoadedTrip();
+  const { run, err } = useRun();
+  return (
+    <Field label="Who's riding" hint="Tap to put someone in or take them out.">
+      <ErrorLine err={err} />
+      <div className="chip-wrap">
+        {state.members.map(m => {
+          const inIt = m.car_id === car.id;
+          return <button key={m.user_id} type="button" className={`filter-chip${inIt ? " filter-chip--active" : ""}`}
+            onClick={() => run(() => act("car.join", { user_id: m.user_id, car_id: inIt ? null : car.id }))}>{m.name}</button>;
+        })}
+      </div>
+    </Field>
+  );
+}
+
+/** Turn on live location for this device. The trip's members see where you are on the map; the public never does. */
+function ShareLocation() {
+  const { state, act, me } = useLoadedTrip();
+  const { run, err, setErr } = useRun();
+  const tripId = state.trip.id;
+  const serverOn = !!state.members.find(m => m.user_id === me?.id)?.sharing_location;
+  const [here, setHere] = useState(false);
+  useEffect(() => { setHere(localStorage.getItem(shareKey(tripId)) === "1"); }, [tripId]);
+  const sharers = state.locations.length;
+
+  async function turnOn() {
+    if (!("geolocation" in navigator)) { setErr("This browser can't share its location."); return; }
+    // Asking for one position first brings up the browser's permission question.
+    const ok = await new Promise<boolean>(res => navigator.geolocation.getCurrentPosition(() => res(true), e => {
+      setErr(e.code === 1 ? "Location is blocked for this site. Allow it in your browser's site settings, then try again." : "Couldn't get your location. Try again outside or with GPS on.");
+      res(false);
+    }, { enableHighAccuracy: true, timeout: 20_000 }));
+    if (!ok) return;
+    localStorage.setItem(shareKey(tripId), "1");
+    setHere(true);
+    await run(() => act("location.share", { on: true }));
+  }
+  async function turnOff() {
+    localStorage.removeItem(shareKey(tripId));
+    setHere(false);
+    await run(() => act("location.share", { on: false }));
+  }
+
+  return (
+    <div className="card share-card">
+      <div className="flex items-center gap-2" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+        <div>
+          <h2 className="section-title" style={{ margin: 0 }}>📡 Live location</h2>
+          <p className="settings-hint">
+            {serverOn && here ? "You're sharing from this device. Keep Redline open during the drive so it can keep updating."
+              : serverOn ? "You're sharing from another device."
+              : "Show the others where your car is on the map during the trip. Only people on the trip see it."}
+            {sharers > 0 && ` ${sharers} ${sharers === 1 ? "person is" : "people are"} sharing right now.`}
+          </p>
+        </div>
+        {serverOn && here ? <button className="btn btn-secondary btn-sm" onClick={turnOff}>Stop sharing</button>
+          : <button className="btn btn-primary btn-sm" onClick={turnOn}>{serverOn ? "Share from this device" : "Share my location"}</button>}
+      </div>
+      <ErrorLine err={err} />
+    </div>
+  );
+}

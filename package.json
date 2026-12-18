@@ -1,0 +1,36 @@
+{
+  "name": "redline",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 7120",
+    "build": "next build",
+    "start": "next start -p 7120",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/register.mjs --test --test-reporter=spec \"tests/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^12.10.0",
+    "iron-session": "^8.0.4",
+    "leaflet": "^1.9.4",
+    "next": "^16.5.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/leaflet": "^1.9.20",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "^16.5.2",
+    "typescript": "^5"
+  },
+  "overrides": {
+    "css-what": "^8.1.0",
+    "minimatch": "^11.0.13"
+  }
+}

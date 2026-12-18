@@ -1,0 +1,15 @@
+services:
+  redline:
+    image: rayderc/redline:latest
+    container_name: redline
+    restart: always
+    ports:
+      # host:container
+      - 7120:7120
+    environment:
+      # A random session secret is generated into ./config on first start.
+      - DATABASE_PATH=/config/redline.db
+      - CONFIG_DIRECTORY=/config
+    volumes:
+      # Database, backups, session secret
+      - ./config:/config

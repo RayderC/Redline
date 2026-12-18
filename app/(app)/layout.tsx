@@ -1,0 +1,135 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import Icon from "@/app/components/Icon";
+import LocationSharer from "@/app/components/LocationSharer";
+import { TripProvider, useTrip, type Me } from "@/app/components/TripContext";
+import { siteConfig } from "@/lib/siteConfig";
+
+type NavItem = { href: string; label: string; icon: string; show?: "member" | "signedIn" | "admin" | "timeline" };
+
+const NAV: NavItem[] = [
+  { href: "/", label: "Map & route", icon: "map" },
+  { href: "/timeline", label: "Timeline", icon: "calendar", show: "timeline" },
+  { href: "/cars", label: "Cars", icon: "car" },
+  { href: "/bookings", label: "Bookings", icon: "tent", show: "member" },
+  { href: "/costs", label: "Costs", icon: "money", show: "member" },
+  { href: "/lists", label: "Checklists", icon: "check", show: "member" },
+  { href: "/ideas", label: "Ideas", icon: "bulb", show: "member" },
+  { href: "/trips", label: "All trips", icon: "layers" },
+  { href: "/settings", label: "Settings", icon: "settings", show: "signedIn" },
+  { href: "/admin", label: "Admin", icon: "admin", show: "admin" },
+];
+
+function isActive(path: string, href: string) {
+  if (href === "/") return path === "/";
+  return path === href || path.startsWith(href + "/");
+}
+
+export default function AppLayout({ children }: { children: React.ReactNode }) {
+  return <Suspense fallback={<div className="loading" style={{ minHeight: "100vh" }}>Loading…</div>}><Shell>{children}</Shell></Suspense>;
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  const [me, setMe] = useState<Me | undefined>(undefined);
+  const params = useSearchParams();
+  const tripParam = params?.get("trip") ?? "";
+
+  useEffect(() => {
+    fetch("/api/user").then(r => (r.ok ? r.json() : null)).then(u => {
+      setMe(u?.id ? { id: u.id, username: u.username, isAdmin: !!u.isAdmin } : null);
+    }).catch(() => setMe(null));
+  }, []);
+
+  if (me === undefined) return <div className="loading" style={{ minHeight: "100vh" }}>Loading…</div>;
+  return (
+    <TripProvider me={me} tripParam={tripParam}>
+      <Frame>{children}</Frame>
+    </TripProvider>
+  );
+}
+
+/** The same shell as the other apps: a sidebar on big screens, a tab bar and a More menu on phones. */
+function Frame({ children }: { children: React.ReactNode }) {
+  const path = usePathname() ?? "/";
+  const { me, state, tripParam, error } = useTrip();
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [path]);
+
+  const perms = state?.perms;
+  const q = tripParam ? `?trip=${tripParam}` : "";
+  const visible = (n: NavItem) => {
+    if (n.show === "member") return !!perms?.member;
+    if (n.show === "signedIn") return !!me;
+    if (n.show === "admin") return !!me?.isAdmin;
+    if (n.show === "timeline") return !!state && (!!state.trip.timeline_on || !!perms?.planner);
+    return true;
+  };
+  const items = NAV.filter(visible);
+  const tabs = items.filter(n => ["/", "/timeline", "/cars", "/costs"].includes(n.href)).slice(0, 4);
+  const href = (h: string) => (["/trips", "/settings", "/admin"].includes(h) ? h : `${h}${q}`);
+
+  async function logout() {
+    await fetch("/api/logout", { method: "POST" }).catch(() => {});
+    window.location.replace("/");
+  }
+
+  const navItem = (n: NavItem) => (
+    <Link key={n.href} href={href(n.href)} className={`sidebar-item ${isActive(path, n.href) ? "active" : ""}`}>
+      <Icon name={n.icon} />
+      {n.label}
+    </Link>
+  );
+
+  return (
+    <div className="dashboard-root app-shell">
+      {open && <div className="dash-backdrop" onClick={() => setOpen(false)} />}
+
+      <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
+        <div className="sidebar-logo-wrap">
+          <Link href="/" className="sidebar-logo redline-logo">{siteConfig.name}</Link>
+          <button className="sidebar-close" onClick={() => setOpen(false)} aria-label="Close">✕</button>
+        </div>
+        {state && <div className="sidebar-trip"><span className="sidebar-trip-label">{state.trip.status === "current" ? "Current trip" : "Past trip"}</span>{state.trip.name}</div>}
+        <nav className="sidebar-nav">{items.map(navItem)}</nav>
+        <div className="sidebar-footer">
+          {me ? (
+            <>
+              <div className="sidebar-user">{state?.me?.name ?? me.username}{perms?.planner ? <span className="sidebar-tag">planner</span> : null}</div>
+              <button className="sidebar-item" onClick={logout}><Icon name="logout" />Sign out</button>
+            </>
+          ) : (
+            <div className="flex gap-2" style={{ flexDirection: "column" }}>
+              <Link className="btn btn-primary btn-sm" href="/signup">Join the trip</Link>
+              <Link className="btn btn-secondary btn-sm" href="/login">Sign in</Link>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <main className="dashboard-main has-tabbar">
+        {!me && <div className="guest-bar">You&apos;re looking at the plan. <Link href="/signup">Make an account</Link> to join in, or <Link href="/login">sign in</Link>.</div>}
+        {tripParam && state && state.trip.status !== "current" && <div className="guest-bar">You&apos;re looking at a past trip. <Link href="/">Back to the current trip</Link></div>}
+        {error && !state ? <div className="empty-state"><p className="empty-title">{error}</p><p className="empty-desc"><Link href="/" className="text-link">Go to the current trip</Link></p></div>
+          : !state ? <div className="loading">Loading the trip…</div>
+          : children}
+      </main>
+      {state && me && <LocationSharer />}
+
+      <nav className="tabbar" aria-label="Main">
+        {tabs.map(t => (
+          <Link key={t.href} href={href(t.href)} className={`tabbar-item ${isActive(path, t.href) ? "active" : ""}`} aria-current={isActive(path, t.href) ? "page" : undefined}>
+            <Icon name={t.icon} size={20} />
+            <span>{t.label === "Map & route" ? "Map" : t.label}</span>
+          </Link>
+        ))}
+        <button className="tabbar-item" onClick={() => setOpen(true)}>
+          <Icon name="menu" size={20} />
+          <span>More</span>
+        </button>
+      </nav>
+    </div>
+  );
+}
