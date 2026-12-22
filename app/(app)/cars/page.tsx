@@ -11,7 +11,7 @@ import { Empty, ErrorLine, Field, nameOf, noFill, PageHead, useMoney, useRun } f
 import { LeaderboardCard } from "@/app/components/TripExtras";
 import { carPeople, carStats, fmtMiles, L_PER_GAL, l100ToMpg, mpgToL100, perLToGal } from "@/lib/calc";
 import { rangeKm } from "@/lib/extras";
-import { CAR_ICONS } from "@/lib/carIcons";
+import { CAR_ICONS, carIcon } from "@/lib/carIcons";
 import { featureOn, siteOn, tripFeatureOn } from "@/lib/types";
 import type { Car, Fuel, Trip } from "@/lib/types";
 
@@ -142,7 +142,7 @@ function CarEditor({ car, onClose }: { car: Car | null; onClose: () => void }) {
   const { perms, members } = state;
   const { run, err, busy } = useRun();
   const [f, setF] = useState({
-    name: car?.name ?? "", model: car?.model ?? "", icon: car?.icon ?? "sedan", rims: car?.rims ?? RIMS[0], owner_id: (car ? car.owner_id : state.me?.id ?? null) as number | null, color: car?.color ?? COLORS[state.cars.length % COLORS.length],
+    name: car?.name ?? "", model: car?.model ?? "", icon: carIcon(car?.icon).id, rims: car?.rims ?? RIMS[0], owner_id: (car ? car.owner_id : state.me?.id ?? null) as number | null, color: car?.color ?? COLORS[state.cars.length % COLORS.length],
     fuel: (car?.fuel ?? "gas") as Fuel, economy: car ? String(l100ToMpg(car.economy)) : "25", seats: String(car?.seats ?? 5), driver_id: car?.driver_id ?? null as number | null,
     // Gallons on screen, litres in the database.
     tank: car?.tank ? String(Math.round((car.tank / L_PER_GAL) * 10) / 10) : "",

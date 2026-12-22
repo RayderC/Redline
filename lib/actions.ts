@@ -199,7 +199,16 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
         });
         if (cols.length) db.prepare(`UPDATE stops SET ${cols.join(", ")} WHERE id = ?`).run(...vals, row.id);
         const day = "day" in body ? date(body.day, "The day") : oldDay;
-        if (day && day !== oldDay) placeStop(T, row.id, day, {}, true);
+        // A number picked by hand wins; otherwise a new day moves it among that day's stops.
+        if (body.number != null) {
+          const ids = (db.prepare("SELECT id FROM stops WHERE trip_id = ? ORDER BY position, id").all(T) as { id: number }[]).map(s => s.id);
+          const to = int(body.number, "The stop number");
+          if (to < 1 || to > ids.length) throw new ActionError(`Pick a stop number from 1 to ${ids.length}.`);
+          ids.splice(ids.indexOf(row.id), 1);
+          ids.splice(to - 1, 0, row.id);
+          const set = db.prepare("UPDATE stops SET position = ? WHERE id = ?");
+          ids.forEach((sid, i) => set.run(i, sid));
+        } else if (day && day !== oldDay) placeStop(T, row.id, day, {}, true);
         touch();
         return {};
       }

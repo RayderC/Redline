@@ -329,3 +329,17 @@ test("notifications turned off reach admins only, and the sender is told why", a
   assert.ok(r2.missed.every(m => m.why !== "site"));
   setSiteOff([]);
 });
+
+test("a stop's number can be set from its edit window", () => {
+  const ids = () => db.prepare("SELECT id FROM stops WHERE trip_id = ? ORDER BY position, id").all(T.id).map(r => r.id);
+  for (const n of ["N1", "N2", "N3"]) run(admin, "stop.add", { name: n, lat: 40, lng: -80 });
+  const was = ids(), id = was.at(-1);
+  run(friend, "stop.update", { id, number: 2, day: null });
+  assert.equal(ids().indexOf(id), 1);
+  assert.deepEqual(ids().filter(x => x !== id), was.filter(x => x !== id));
+  run(friend, "stop.update", { id, number: was.length });
+  assert.deepEqual(ids(), was);
+  for (const number of [0, was.length + 1, 1.5]) assert.throws(() => run(admin, "stop.update", { id, number }), actions.ActionError);
+  refused(() => run(joe, "stop.update", { id, number: 1 }));
+  assert.deepEqual(ids(), was);
+});

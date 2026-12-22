@@ -14,12 +14,18 @@ export default function StopEditor({ stop, onClose }: { stop: Stop; onClose: () 
   const { run, err, busy } = useRun();
   const [f, setF] = useState({ ...stop, notes: stop.notes ?? "", url: stop.url ?? "" });
   const set = (k: keyof Stop, v: unknown) => setF(prev => ({ ...prev, [k]: v }));
+  const now = state.stops.findIndex(s => s.id === stop.id) + 1;
+  const [number, setNumber] = useState<number | null>(null);
+  const setDay = (day: string | null) => { setNumber(null); set("day", day); };
+  // Taking another stop's place also takes its day, so the days stay in driving order.
+  const pickNumber = (n: number) => { setNumber(n === now ? null : n); set("day", n === now ? stop.day : state.stops[n - 1].day); };
   const days = daysBetween(state.trip.start_date, state.trip.end_date);
 
   async function save() {
     const ok = await run(() => act("stop.update", {
       id: stop.id, name: f.name, kind: f.kind, address: f.address, lat: f.lat, lng: f.lng, day: f.day || null,
       arrive_time: f.arrive_time, depart_time: f.depart_time, nights: f.nights || 0, notes: f.notes, url: f.url,
+      ...(number != null ? { number } : {}),
     }));
     if (ok) onClose();
   }
@@ -36,15 +42,22 @@ export default function StopEditor({ stop, onClose }: { stop: Stop; onClose: () 
             ))}
           </div>
         </Field>
+        {state.stops.length > 1 && (
+          <Field label="Stop number" htmlFor="st-num" hint={number != null && f.day !== stop.day ? `This also moves it to ${f.day ? fmtDay(f.day) : "“No day yet”"}.` : undefined}>
+            <select id="st-num" className="form-select" value={number ?? now} onChange={e => pickNumber(Number(e.target.value))}>
+              {state.stops.map((s, i) => <option key={s.id} value={i + 1}>{i + 1}{i + 1 === now ? " (now)" : `, where ${s.name} is`}</option>)}
+            </select>
+          </Field>
+        )}
         <div className="form-row">
           <Field label="Day" htmlFor="st-day">
             {days.length ? (
-              <select id="st-day" className="form-select" value={f.day ?? ""} onChange={e => set("day", e.target.value || null)}>
+              <select id="st-day" className="form-select" value={f.day ?? ""} onChange={e => setDay(e.target.value || null)}>
                 <option value="">Not set</option>
                 {days.map((d, i) => <option key={d} value={d}>Day {i + 1}: {fmtDay(d)}</option>)}
                 {f.day && !days.includes(f.day) && <option value={f.day}>{fmtDay(f.day)}</option>}
               </select>
-            ) : <input id="st-day" type="date" className="form-input" value={f.day ?? ""} onChange={e => set("day", e.target.value || null)} />}
+            ) : <input id="st-day" type="date" className="form-input" value={f.day ?? ""} onChange={e => setDay(e.target.value || null)} />}
           </Field>
           <Field label="Nights here" htmlFor="st-nights"><input id="st-nights" type="number" min={0} max={60} className="form-input" value={f.nights} onChange={e => set("nights", Number(e.target.value))} /></Field>
         </div>
