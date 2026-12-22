@@ -6,7 +6,7 @@ import Modal from "./Modal";
 import type { Route, Stop } from "@/lib/types";
 
 const STYLES = ["https://tiles.openfreemap.org/styles/dark", "https://tiles.openfreemap.org/styles/liberty"];
-const PAGES = ["/", "/timeline", "/cars", "/bookings", "/costs", "/lists", "/ideas", "/settings"];
+const PAGES = ["/", "/timeline", "/activities", "/cars", "/bookings", "/costs", "/lists", "/ideas", "/settings"];
 const MAX_TILES = 4000;
 
 const tileX = (lng: number, z: number) => Math.floor(((lng + 180) / 360) * 2 ** z);

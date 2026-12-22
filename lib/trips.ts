@@ -73,7 +73,7 @@ export function loadTrip(trip: Trip, viewer: Viewer | null | undefined): TripSta
     ? { user_id: r.user_id, name: nameOf(r), username: r.username, role: r.role, car_id: r.car_id, sharing_location: r.sharing_location }
     : { user_id: r.user_id, name: nameOf(r), role: r.role, car_id: r.car_id });
 
-  const stops = db.prepare("SELECT id, position, name, kind, lat, lng, address, day, arrive_time, depart_time, nights, notes, url FROM stops WHERE trip_id = ? ORDER BY position, id").all(id) as Stop[];
+  const stops = db.prepare("SELECT id, position, name, kind, lat, lng, address, day, arrive_time, depart_time, nights, notes, url, fun FROM stops WHERE trip_id = ? ORDER BY position, id").all(id) as Stop[];
   const events = siteOn(trip, "timeline") && (trip.timeline_on || perms.planner)
     ? db.prepare("SELECT id, day, time, title, notes, stop_id FROM events WHERE trip_id = ? ORDER BY day, time, id").all(id) as EventItem[]
     : [];

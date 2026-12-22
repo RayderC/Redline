@@ -15,6 +15,7 @@ type NavItem = { href: string; label: string; icon: string; show?: "member" | "s
 const NAV: NavItem[] = [
   { href: "/", label: "Map & route", icon: "map" },
   { href: "/timeline", label: "Timeline", icon: "calendar", show: "timeline", feature: "timeline" },
+  { href: "/activities", label: "Activities", icon: "star", feature: "activities" },
   { href: "/cars", label: "Cars", icon: "car" },
   { href: "/bookings", label: "Bookings", icon: "tent", show: "member", feature: "bookings" },
   { href: "/radio", label: "Group radio", icon: "music", show: "member", feature: "radio" },
@@ -75,7 +76,8 @@ function Frame({ children }: { children: React.ReactNode }) {
     return true;
   };
   const items = NAV.filter(visible);
-  const tabs = items.filter(n => ["/", "/timeline", "/cars", "/recap"].includes(n.href)).slice(0, 4);
+  // Activities gets a spot in the phone's bar when one of the others isn't there; otherwise it's under More.
+  const tabs = ["/", "/timeline", "/cars", "/recap", "/activities"].flatMap(h => items.filter(n => n.href === h)).slice(0, 4);
   // The trip you opened stays open while you move around, until you swap back.
   const href = (h: string) => `${h}${q}`;
   const here = NAV.find(n => isActive(path, n.href));

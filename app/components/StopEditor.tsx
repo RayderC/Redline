@@ -6,7 +6,7 @@ import PlaceSearch from "./PlaceSearch";
 import { useLoadedTrip } from "./TripContext";
 import { ErrorLine, Field, fmtDay, noFill, useRun } from "./ui";
 import { daysBetween } from "@/lib/calc";
-import { STOP_KINDS, type Stop } from "@/lib/types";
+import { isFun, STOP_KINDS, type Stop } from "@/lib/types";
 
 /** Everything about one stop: name, kind, day and times, nights, notes, link, and moving it. */
 export default function StopEditor({ stop, onClose }: { stop: Stop; onClose: () => void }) {
@@ -25,6 +25,7 @@ export default function StopEditor({ stop, onClose }: { stop: Stop; onClose: () 
     const ok = await run(() => act("stop.update", {
       id: stop.id, name: f.name, kind: f.kind, address: f.address, lat: f.lat, lng: f.lng, day: f.day || null,
       arrive_time: f.arrive_time, depart_time: f.depart_time, nights: f.nights || 0, notes: f.notes, url: f.url,
+      ...(f.fun !== stop.fun ? { fun: f.fun } : {}),
       ...(number != null ? { number } : {}),
     }));
     if (ok) onClose();
@@ -42,6 +43,7 @@ export default function StopEditor({ stop, onClose }: { stop: Stop; onClose: () 
             ))}
           </div>
         </Field>
+        <label className="check-row"><input type="checkbox" checked={isFun(f)} onChange={e => set("fun", e.target.checked ? 1 : 0)} /> Show on the Activities page</label>
         {state.stops.length > 1 && (
           <Field label="Stop number" htmlFor="st-num" hint={number != null && f.day !== stop.day ? `This also moves it to ${f.day ? fmtDay(f.day) : "“No day yet”"}.` : undefined}>
             <select id="st-num" className="form-select" value={number ?? now} onChange={e => pickNumber(Number(e.target.value))}>

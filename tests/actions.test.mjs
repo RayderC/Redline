@@ -343,3 +343,20 @@ test("a stop's number can be set from its edit window", () => {
   refused(() => run(joe, "stop.update", { id, number: 1 }));
   assert.deepEqual(ids(), was);
 });
+
+test("activities: sights and activities by themselves, other stops when a planner says so", async () => {
+  const { isFun } = await import("../lib/types.ts");
+  const add = kind => run(admin, "stop.add", { name: `fun ${kind}`, lat: 40, lng: -80, kind }).id;
+  const fun = id => isFun(trips.loadTrip(T, joe).stops.find(s => s.id === id));
+  const sight = add("sight"), activity = add("activity"), camp = add("campsite");
+  assert.deepEqual([sight, activity, camp].map(fun), [true, true, false]);
+  run(friend, "stop.update", { id: camp, fun: true });
+  run(friend, "stop.update", { id: sight, fun: false });
+  assert.deepEqual([sight, activity, camp].map(fun), [false, true, true]);
+  // Changing something else leaves the choice alone.
+  run(friend, "stop.update", { id: camp, notes: "beach" });
+  assert.equal(fun(camp), true);
+  run(friend, "stop.update", { id: sight, fun: null });
+  assert.equal(fun(sight), true);
+  refused(() => run(joe, "stop.update", { id: camp, fun: false }));
+});

@@ -74,6 +74,7 @@ export type Feature = (typeof FEATURES)[number]["id"];
 /** What an admin can turn off for everyone else, in Admin. What people added is kept. */
 export const SITE_FEATURES = [
   { id: "timeline", group: "Pages", label: "Timeline", hint: "The day-by-day page and its plans." },
+  { id: "activities", group: "Pages", label: "Activities", hint: "Everything fun on the trip, day by day." },
   { id: "bookings", group: "Pages", label: "Bookings", hint: "Campsites, hotels and tickets." },
   { id: "radio", group: "Pages", label: "Group radio", hint: "The shared Spotify Jam." },
   { id: "costs", group: "Pages", label: "Costs", hint: "Who paid what, and settling up." },
@@ -108,7 +109,11 @@ export interface Member {
 export interface Stop {
   id: number; position: number; name: string; kind: StopKind; lat: number; lng: number; address: string;
   day: string | null; arrive_time: string; depart_time: string; nights: number; notes: string; url: string;
+  /** On the Activities page: 1 or 0 when a planner chose, otherwise it goes by the kind of stop. */
+  fun?: number | null;
 }
+/** Whether a stop is on the Activities page. */
+export const isFun = (s: Pick<Stop, "kind" | "fun">) => (s.fun == null ? s.kind === "sight" || s.kind === "activity" : !!s.fun);
 
 export interface EventItem { id: number; day: string; time: string; title: string; notes: string; stop_id: number | null }
 

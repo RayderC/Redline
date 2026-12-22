@@ -305,6 +305,10 @@ const MIGRATIONS: string[] = [
     WHEN emoji LIKE '🚌%' THEN 'rv' WHEN emoji LIKE '🚚%' THEN 'truck' WHEN emoji LIKE '🏎%' THEN 'corvette'
     WHEN emoji LIKE '🏍%' THEN 'motorcycle' WHEN emoji LIKE '🚜%' THEN 'jeep' ELSE 'sedan' END;
   `,
+  // 7: the Activities page. Empty: goes by the kind of stop; 1 or 0: a planner put it there or took it off.
+  `
+  ALTER TABLE stops ADD COLUMN fun INTEGER;
+  `,
 ];
 
 /** Opens the database and brings its tables up to date. */

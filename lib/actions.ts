@@ -196,6 +196,7 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
           nights: v => { const n = int(v || 0, "Nights"); if (n < 0 || n > 60) throw new ActionError("Nights doesn't look right."); return n; },
           notes: v => str(v, 4000, "Notes"),
           url,
+          fun: v => (v == null ? null : bool(v) ? 1 : 0),
         });
         if (cols.length) db.prepare(`UPDATE stops SET ${cols.join(", ")} WHERE id = ?`).run(...vals, row.id);
         const day = "day" in body ? date(body.day, "The day") : oldDay;
