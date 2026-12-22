@@ -76,3 +76,11 @@ test("US units on screen: miles, dollars, per gallon", () => {
   assert.equal(fmtMoney(158.814), "$158.81");
   assert.equal(perLToGal(perGalToL(3.29)), 3.29);
 });
+
+test("stops at the same place share a pin", async () => {
+  const { pinLabel, samePlace } = await import("../lib/calc.ts");
+  const home = { lat: 38.6, lng: -84.3 }, far = { lat: 39, lng: -84 };
+  assert.deepEqual(samePlace([home, far, { lat: 38.6002, lng: -84.3 }, { lat: 38.602, lng: -84.3 }]), [[0, 2], [1], [3]]);
+  assert.deepEqual(samePlace([]), []);
+  assert.deepEqual([[2], [0, 1], [0, 1, 27], [0, 3, 5, 8]].map(pinLabel), ["3", "1&2", "1&2&28", "1&4+2"]);
+});

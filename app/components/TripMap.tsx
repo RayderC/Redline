@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type * as ML from "maplibre-gl";
+import { pinLabel, samePlace } from "@/lib/calc";
 import { carSvg } from "@/lib/carIcons";
 import { kindOf, type Car, type Idea, type LiveLocation, type Member, type Route, type Stop } from "@/lib/types";
 
@@ -169,16 +170,19 @@ export default function TripMap(p: MapProps) {
     const m = map.current, mod = lib.current;
     if (!ready || !m || !mod) return;
     marks.current.stops.forEach(x => x.remove());
-    marks.current.stops = p.stops.map((s, i) => {
-      const k = kindOf(s.kind);
-      const elm = div(`pin${p.selected === s.id ? " pin-on" : ""}`, `<span class="pin-n">${i + 1}</span><span class="pin-e">${k.emoji}</span>`, `--pin:${k.color}`);
-      elm.title = s.name;
+    marks.current.stops = samePlace(p.stops).map(group => {
+      // Stops at the same place share a pin, drawn as the chosen one. Tapping it again goes to the next.
+      const on = group.findIndex(i => p.stops[i].id === p.selected);
+      const s = p.stops[group[Math.max(on, 0)]], k = kindOf(s.kind);
+      const elm = div(`pin${group.length > 1 ? " pin-many" : ""}${on >= 0 ? " pin-on" : ""}`, `<span class="pin-n">${pinLabel(group)}</span><span class="pin-e">${k.emoji}</span>`, `--pin:${k.color}`);
+      elm.title = group.map(i => `${i + 1}. ${p.stops[i].name}`).join("\n");
       const mk = new mod.Marker({ element: elm, anchor: "bottom" })
         .setLngLat([s.lng, s.lat])
-        .setPopup(new mod.Popup({ offset: 40, closeButton: false }).setHTML(`<b>${i + 1}. ${esc(s.name)}</b>${s.address ? `<br><span class="pop-sub">${esc(s.address)}</span>` : ""}${s.day ? `<br><span class="pop-sub">${esc(s.day)}${s.arrive_time ? ` · ${esc(s.arrive_time)}` : ""}</span>` : ""}`))
+        .setPopup(new mod.Popup({ offset: 40, closeButton: false }).setHTML(group.map(i => p.stops[i]).map((x, j) =>
+          `<b>${group[j] + 1}. ${esc(x.name)}</b>${x.address && j === 0 ? `<br><span class="pop-sub">${esc(x.address)}</span>` : ""}${x.day ? `<br><span class="pop-sub">${esc(x.day)}${x.arrive_time ? ` · ${esc(x.arrive_time)}` : ""}</span>` : ""}`).join("<br>")))
         .addTo(m);
-      elm.addEventListener("click", () => cb.current.select?.(s.id));
-      if (p.selected === s.id) mk.getElement().style.zIndex = "5";
+      elm.addEventListener("click", () => cb.current.select?.(p.stops[group[(on + 1) % group.length]].id));
+      if (on >= 0) mk.getElement().style.zIndex = "5";
       return mk;
     });
   }, [ready, p.stops, p.selected]);

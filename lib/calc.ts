@@ -136,6 +136,22 @@ export function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng
   return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** Stops at the same place (within 50 m), as lists of their positions, so the map can give them one pin. */
+export function samePlace(stops: { lat: number; lng: number }[]): number[][] {
+  const groups: number[][] = [];
+  stops.forEach((s, i) => {
+    const g = groups.find(x => kmBetween(stops[x[0]], s) < 0.05);
+    if (g) g.push(i); else groups.push([i]);
+  });
+  return groups;
+}
+
+/** What a pin says: "3", "1&2", or "1&4+2" when there are too many to fit. */
+export function pinLabel(positions: number[]): string {
+  const n = positions.map(i => i + 1);
+  return n.length <= 3 ? n.join("&") : `${n[0]}&${n[1]}+${n.length - 2}`;
+}
+
 /**
  * Where a new stop fits best: the spot in the route that adds the least extra distance. Never before the start or
  * after the finish. Returns the index to insert at (0 = first).
