@@ -69,15 +69,45 @@ export default function TrackerSetup({ onClose }: { onClose: () => void }) {
               <li><b>Let it work in the background.</b> {iphone
                 ? <>In iPhone Settings, go to Privacy &amp; Security → Location Services → OwnTracks. Pick <b>Always</b> and turn on <b>Precise Location</b>.</>
                 : <>In Android Settings, go to Apps → OwnTracks. Set Location to <b>Allow all the time</b> with precise location on, and Battery to <b>Unrestricted</b>. Names differ a little between phones.</>}</li>
-              <li><b>Connect it to Redline.</b> Tap this, then accept or save the settings in OwnTracks.
+              <li><b>Let Redline set it up.</b> OwnTracks blocks this until you allow it. {iphone
+                ? <>In OwnTracks, tap the <b>ⓘ</b> at the top left → <b>Settings</b> → scroll to the bottom → <b>Remote Control</b>. Turn on <b>Allow external configuration</b> and confirm.</>
+                : <>In OwnTracks, open the <b>☰</b> menu → <b>Preferences</b> → <b>Remote Control</b>. Turn on <b>Allow external configuration</b> and confirm.</>} Can&apos;t find it? Update OwnTracks, or skip this step.</li>
+              <li><b>Connect it.</b> Tap this{iphone ? ", and let it open OwnTracks." : <>, then tap <b>Apply</b> in OwnTracks.</>}
                 <a className="btn btn-primary btn-sm track-connect" href={t.setup!}>Connect OwnTracks</a></li>
-              <li><b>Check it.</b> In OwnTracks, tap the button that sends your location now. Come back here, and the box above turns green.</li>
+              <li><b>Check it.</b> In OwnTracks, {iphone ? "tap the button on the map that sends your location now" : <>tap the <b>Report Location</b> button on the map</>}. Come back here, and the box above turns green. Then you can turn <b>Allow external configuration</b> back off.</li>
             </ol>
             <details className="track-more">
-              <summary>Connect button didn&apos;t work?</summary>
-              <p>In OwnTracks&apos; settings, set the mode to <b>HTTP</b>, paste this as the URL, then switch the map screen to <b>Move</b> mode.</p>
+              <summary>Connect didn&apos;t work?</summary>
+              <ul>
+                <li><b>It says configuration is {iphone ? "not allowed" : "disabled"}:</b> do step 4, then tap Connect again.</li>
+                <li><b>Nothing happens, or the page can&apos;t be opened:</b> check OwnTracks is installed on this phone. If you opened Redline from a link inside another app, open it in {iphone ? "Safari" : "Chrome"} instead.</li>
+                <li><b>It connected, but the box above isn&apos;t green:</b> check step 3 and that the phone has internet, then send your location again.</li>
+                <li><b>Still stuck:</b> set it up by hand, below.</li>
+              </ul>
+            </details>
+            <details className="track-more">
+              <summary>Set it up by hand</summary>
+              <p>Copy your link first:</p>
               <code className="track-url">{t.url}</code>
               <button type="button" className="btn btn-secondary btn-sm" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
+              {iphone ? (
+                <ol>
+                  <li>In OwnTracks, tap <b>ⓘ</b> → <b>Settings</b>.</li>
+                  <li>Set <b>Mode</b> to <b>HTTP</b>. If it warns you about switching, accept.</li>
+                  <li>Paste the link into <b>URL</b>, replacing what&apos;s there.</li>
+                  <li>Type <b>phone</b> in <b>DeviceID</b>. Leave <b>Authentication</b> off.</li>
+                  <li>Under <b>Expert Mode</b>, set <b>monitoring</b> to <b>2</b>, <b>locatorInterval</b> to <b>15</b> and <b>locatorDisplacement</b> to <b>100</b>.</li>
+                  <li>Go back to the map and send your location.</li>
+                </ol>
+              ) : (
+                <ol>
+                  <li>In OwnTracks, open <b>☰</b> → <b>Preferences</b> → <b>Connection</b>.</li>
+                  <li>Set the mode to <b>HTTP</b>.</li>
+                  <li>Paste the link into <b>URL</b>.</li>
+                  <li>Go back to the map, tap the monitoring mode button and pick <b>Move</b>.</li>
+                  <li>Tap <b>Report Location</b>.</li>
+                </ol>
+              )}
               <p>This link is only for you. Anyone who has it can move your car on the map.</p>
             </details>
             <div className="track-tips">
