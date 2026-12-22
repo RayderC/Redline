@@ -189,7 +189,7 @@ button.tl-body:not(:disabled):hover { border-color: var(--border-bright); }
 .car-seat { font-size: 12.5px; padding: 4px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border-bright); }
 .car-driver { border-color: var(--car); }
 .car-empty { color: var(--text-subtle); border-style: dashed; }
-.car-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.car-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .car-stats > div { text-align: center; background: var(--surface-2); border-radius: var(--radius-sm); padding: 7px 4px; min-width: 0; }
 .car-stats b { display: block; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .car-stats span { font-size: 10.5px; color: var(--text-muted); }

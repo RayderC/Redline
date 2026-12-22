@@ -191,7 +191,7 @@ export function leaderboard(cars: Car[], members: Member[], arrivals: Arrival[],
   return {
     wins,
     bestMpg: top(gas, c => c.economy, c => c.id),
-    cheapest: top(crowded, s => s.perPerson, s => s.car_id),
+    cheapest: top(crowded, s => s.cost, s => s.car_id),
     party: crowded.length < 2 ? null : [...crowded].sort((a, b) => b.people.length - a.people.length)[0].car_id,
     speeds: cars.filter(c => (c.top_speed ?? 0) > 0).map(c => ({ car_id: c.id, speed: c.top_speed! })).sort((a, b) => b.speed - a.speed),
     firsts: [...firsts.values()].map(f => ({ stop_id: f.stop_id, car_id: f.car_id, at: f.at })),

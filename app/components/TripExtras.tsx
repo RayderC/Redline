@@ -93,7 +93,7 @@ export function LeaderboardCard({ showFirsts = false }: { showFirsts?: boolean }
   const car = (id: number | null) => cars.find(c => c.id === id);
   const awards = [
     { label: "Best MPG", emoji: "⛽", c: car(b.bestMpg) },
-    { label: "Cheapest each", emoji: "💰", c: car(b.cheapest) },
+    { label: "Cheapest on gas", emoji: "💰", c: car(b.cheapest) },
     { label: "Party car", emoji: "🎉", c: car(b.party) },
   ].filter(a => a.c);
   const anyWins = b.wins.some(w => w.stops > 0);

@@ -34,8 +34,8 @@ export default function CarsPage() {
   const unseated = members.filter(m => m.car_id == null && !cars.some(c => c.driver_id === m.user_id));
   const canEdit = (c: Car) => perms.admin || c.owner_id === me?.id || c.driver_id === me?.id;
 
-  // Ranks: cheapest per person, and the most people.
-  const ranked = [...stats].filter(s => s.people.length).sort((a, b) => a.perPerson - b.perPerson);
+  // Ranks: least gas money for the whole car, and the most people. Gas is never split between people here.
+  const ranked = [...stats].filter(s => s.people.length).sort((a, b) => a.cost - b.cost);
   const cheapest = ranked[0]?.car_id;
   const board = featureOn(trip, "board");
   const fullest = [...stats].sort((a, b) => b.people.length - a.people.length)[0];
@@ -68,7 +68,7 @@ export default function CarsPage() {
                     <p className="settings-hint">{c.model || "Car"} · {Math.round(l100ToMpg(c.economy))} MPG{c.fuel !== "gas" ? ` · ${c.fuel}` : ""}{usesTank(trip) && rangeKm(c) > 0 ? ` · ${fmtMiles(rangeKm(c))} range` : ""}</p>
                   </div>
                   <div className="car-badges">
-                    {board && c.id === cheapest && cars.length > 1 && <span className="badge badge-green" title="Cheapest gas per person">💰 cheapest</span>}
+                    {board && c.id === cheapest && cars.length > 1 && <span className="badge badge-green" title="Cheapest on gas">💰 cheapest</span>}
                     {board && fullest && c.id === fullest.car_id && fullest.people.length > 1 && cars.length > 1 && <span className="badge badge-purple" title="Most people">🎉 party car</span>}
                   </div>
                 </div>
@@ -80,7 +80,6 @@ export default function CarsPage() {
                 <div className="car-stats">
                   <div><b>{s.amount ? `${s.amount} gal` : "—"}</b><span>fuel</span></div>
                   <div><b>{s.cost ? money(s.cost) : "—"}</b><span>gas total</span></div>
-                  <div><b>{s.cost ? money(s.perPerson) : "—"}</b><span>each ({people.length || 1})</span></div>
                 </div>
                 {perms.member && (
                   <div className="flex gap-2" style={{ flexWrap: "wrap", marginTop: 12 }}>
@@ -101,17 +100,16 @@ export default function CarsPage() {
           <h2 className="section-title">Scoreboard</h2>
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>Car</th><th>People</th><th>Fuel</th><th>Gas</th><th>Each</th></tr></thead>
+              <thead><tr><th>Car</th><th>People</th><th>Fuel</th><th>Gas</th></tr></thead>
               <tbody>
-                {[...stats].sort((a, b) => a.perPerson - b.perPerson).map((s, i) => {
+                {[...stats].sort((a, b) => a.cost - b.cost).map((s, i) => {
                   const c = cars.find(x => x.id === s.car_id)!;
                   return (
                     <tr key={s.car_id}>
                       <td>{i === 0 ? "🏆 " : ""}<CarName car={c} /></td>
                       <td>{s.people.length}</td>
                       <td>{s.amount} gal</td>
-                      <td>{money(s.cost)}</td>
-                      <td><b>{money(s.perPerson)}</b></td>
+                      <td><b>{money(s.cost)}</b></td>
                     </tr>
                   );
                 })}

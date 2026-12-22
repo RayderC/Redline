@@ -6,18 +6,16 @@ const trip = { fuel_price: 1.5, diesel_price: 2 };
 const car = (id, o = {}) => ({ id, name: `c${id}`, model: "", emoji: "🚗", color: "#ffffff", fuel: "gas", economy: 10, seats: 5, driver_id: null, created_by: null, ...o });
 const m = (user_id, car_id = null) => ({ user_id, name: `u${user_id}`, role: "member", car_id });
 
-test("gas: gallons, cost and cost per person for every car over the whole route", () => {
+test("gas: gallons and cost for every car over the whole route", () => {
   const [s] = carStats([car(1, { driver_id: 1 })], [m(1, 1), m(2, 1)], 500, trip);
   assert.equal(s.amount, 13.21);    // 500 km at 10 L/100 km = 50 L = 13.21 US gallons
   assert.equal(s.cost, 75);         // at 1.50/L
   assert.deepEqual(s.people, [1, 2]);
-  assert.equal(s.perPerson, 37.5);
 });
 
 test("gas: diesel uses its own price; an empty car still has a cost", () => {
   const [d] = carStats([car(1, { fuel: "diesel", economy: 8 })], [], 100, trip);
   assert.equal(d.cost, 16);
-  assert.equal(d.perPerson, 16);
 });
 
 test("driver counts once even if they also picked the car", () => {

@@ -9,7 +9,6 @@ export interface CarStats {
   km: number;
   amount: number;            // US gallons
   cost: number;
-  perPerson: number;
 }
 
 /** Everyone in a car: the driver plus whoever picked it. */
@@ -33,7 +32,6 @@ export function carStats(cars: Car[], members: Member[], routeKm: number, trip: 
       km: round2(routeKm),
       amount: round2(amount),
       cost: round2(cost),
-      perPerson: round2(cost / Math.max(1, people.length)),
     };
   });
 }
