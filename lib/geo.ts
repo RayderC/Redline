@@ -53,7 +53,7 @@ function guessKind(r: NomRow): string | undefined {
   if (/camp_site|caravan_site/.test(t)) return "campsite";
   if (/hotel|motel|hostel|chalet|guest_house/.test(t)) return "hotel";
   if (/restaurant|fast_food|cafe|pub|bar/.test(t)) return "food";
-  if (/fuel|charging_station/.test(t)) return "fuel";
+  if (/fuel/.test(t)) return "fuel";
   if (/viewpoint|attraction|museum|peak|waterfall|beach|park/.test(t)) return "sight";
   return undefined;
 }

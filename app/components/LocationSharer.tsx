@@ -8,6 +8,7 @@ export const shareKey = (tripId: number) => `redline-share-${tripId}`;
 
 const MIN_SECONDS = 20;     // at most one update every 20 s…
 const MIN_METRES = 75;      // …or sooner after moving this far
+const PARKED_MS = 20 * 60_000;   // parked this long: the screen may turn off again
 
 function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const R = 6371000, r = Math.PI / 180;
@@ -17,7 +18,7 @@ function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }
 
 /**
  * Runs in the background of every page while the trip is open. Browsers only give a position while the
- * page is open, so drivers keep Redline open on their phone during the drive.
+ * page is open, so drivers keep Redline open on their phone during the drive, or use OwnTracks (TrackerSetup).
  */
 export default function LocationSharer() {
   const { state, me } = useTrip();
@@ -29,8 +30,23 @@ export default function LocationSharer() {
   useEffect(() => {
     if (!tripId || !serverOn || !current || !("geolocation" in navigator)) return;
     if (localStorage.getItem(shareKey(tripId)) !== "1") return;
+    // The screen stays on while the car's moving: a sleeping phone stops sending.
+    let lock: WakeLockSentinel | null = null, asking = false, gone = false;
+    let spot: { lat: number; lng: number } | null = null, movedAt = Date.now();
+    const awake = async () => {
+      const want = document.visibilityState === "visible" && Date.now() - movedAt < PARKED_MS;
+      if (!want) { lock?.release().catch(() => {}); lock = null; return; }
+      if (asking || (lock && !lock.released) || !("wakeLock" in navigator)) return;
+      asking = true;
+      try { lock = await navigator.wakeLock.request("screen"); if (gone) await lock.release(); } catch { /* low battery, or not allowed */ }
+      finally { asking = false; }
+    };
+    awake();
+    const timer = setInterval(awake, 60_000);
+    document.addEventListener("visibilitychange", awake);
     const watch = navigator.geolocation.watchPosition(async pos => {
       const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      if (!spot || metres(spot, here) > 200) { spot = here; movedAt = Date.now(); awake(); }
       const prev = last.current;
       const secs = prev ? (Date.now() - prev.at) / 1000 : Infinity;
       if (prev && secs < MIN_SECONDS && metres(prev, here) < MIN_METRES) return;
@@ -46,7 +62,13 @@ export default function LocationSharer() {
         }),
       }).catch(() => {});
     }, () => { /* denied or unavailable: the Cars page explains */ }, { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 });
-    return () => navigator.geolocation.clearWatch(watch);
+    return () => {
+      gone = true;
+      navigator.geolocation.clearWatch(watch);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", awake);
+      lock?.release().catch(() => {});
+    };
   }, [tripId, serverOn, current]);
 
   return null;

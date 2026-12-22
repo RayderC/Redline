@@ -280,6 +280,20 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_photos_trip ON photos(trip_id, stop_id);
   `,
+  // 5: the group's Spotify Jam, and each car's top speed for the leaderboard.
+  `
+  ALTER TABLE trips ADD COLUMN jam_url TEXT NOT NULL DEFAULT '';
+  ALTER TABLE trips ADD COLUMN jam_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+  ALTER TABLE trips ADD COLUMN jam_at TEXT;
+  ALTER TABLE cars ADD COLUMN top_speed REAL NOT NULL DEFAULT 0;     -- metres per second, from live location
+  ALTER TABLE cars ADD COLUMN top_speed_at TEXT;
+  -- The secret in each person's OwnTracks link, and when the app last got through.
+  ALTER TABLE users ADD COLUMN tracker_key TEXT;
+  ALTER TABLE users ADD COLUMN tracker_at TEXT;
+  CREATE UNIQUE INDEX idx_users_tracker ON users(tracker_key);
+  -- Electric cars are gone: any there are become 25 MPG gas cars with no tank size, for their owner to fix.
+  UPDATE cars SET fuel = 'gas', economy = 9.41, tank = 0 WHERE fuel = 'electric';
+  `,
 ];
 
 /** Opens the database and brings its tables up to date. */

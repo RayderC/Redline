@@ -18,7 +18,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!trip) return res.status(404).json({ message: "There's no trip here." });
   if (typeof body.action !== "string") return res.status(400).json({ message: "Unknown change." });
   try {
-    res.json({ ok: true, ...act(trip, viewer, body.action, body) });
+    const { report, ...out } = act(trip, viewer, body.action, body);
+    res.json({ ok: true, ...out, ...(report ? { report: await report } : {}) });
   } catch (e) {
     if (e instanceof ActionError) return res.status(e.status).json({ message: e.message });
     console.error("[act]", body.action, e);

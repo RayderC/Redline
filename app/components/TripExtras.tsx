@@ -83,7 +83,7 @@ export function ConvoyCard() {
   );
 }
 
-/** Who got to each stop first, plus best MPG, greenest, cheapest and the party car. */
+/** Who got to each stop first, top speeds, best MPG, cheapest and the party car. */
 export function LeaderboardCard({ showFirsts = false }: { showFirsts?: boolean }) {
   const { state, route } = useLoadedTrip();
   const { trip, cars, members, arrivals, stops } = state;
@@ -92,7 +92,6 @@ export function LeaderboardCard({ showFirsts = false }: { showFirsts?: boolean }
   const car = (id: number | null) => cars.find(c => c.id === id);
   const awards = [
     { label: "Best MPG", emoji: "⛽", c: car(b.bestMpg) },
-    { label: "Greenest", emoji: "🌱", c: car(b.greenest) },
     { label: "Cheapest each", emoji: "💰", c: car(b.cheapest) },
     { label: "Party car", emoji: "🎉", c: car(b.party) },
   ].filter(a => a.c);
@@ -102,7 +101,7 @@ export function LeaderboardCard({ showFirsts = false }: { showFirsts?: boolean }
       <h2 className="section-title">🏆 Leaderboard</h2>
       {state.perms.member && (
         <>
-          <p className="form-label" style={{ marginBottom: 6 }}>First to the stop</p>
+          <p className="form-label" style={{ marginBottom: 6 }}>Most stops reached first</p>
           {anyWins ? (
             <ol className="board-list">
               {b.wins.map(w => { const c = car(w.car_id)!; const rank = b.wins.findIndex(x => x.stops === w.stops); return (
@@ -112,11 +111,24 @@ export function LeaderboardCard({ showFirsts = false }: { showFirsts?: boolean }
           ) : <p className="settings-hint">Nobody&apos;s reached a stop yet. With live location on, Redline notes which car gets to each stop first.</p>}
         </>
       )}
+      {state.perms.member && (
+        <>
+          <p className="form-label" style={{ margin: "14px 0 6px" }}>Top speed</p>
+          {b.speeds.length > 0 ? (
+            <ol className="board-list">
+              {b.speeds.map((x, i) => { const c = car(x.car_id)!; return (
+                <li key={x.car_id}><span className="board-rank">{["🥇", "🥈", "🥉"][i] ?? `${i + 1}.`}</span> {c.emoji} {c.name}<span className="board-score">{Math.round(x.speed * 2.23694)} mph</span></li>
+              ); })}
+            </ol>
+          ) : <p className="settings-hint">No speeds yet. They come from live location while someone in the car is sharing.</p>}
+        </>
+      )}
       {awards.length > 0 && (
         <div className="award-row">
           {awards.map(a => <div key={a.label} className="award"><span className="award-emoji">{a.emoji}</span><b>{a.c!.emoji} {a.c!.name}</b><span>{a.label}</span></div>)}
         </div>
       )}
+      {showFirsts && b.firsts.length > 0 && <p className="form-label" style={{ margin: "14px 0 6px" }}>First to arrive</p>}
       {showFirsts && b.firsts.length > 0 && (
         <ul className="board-firsts">
           {stops.filter(s => b.firsts.some(f => f.stop_id === s.id)).map(s => {

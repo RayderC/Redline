@@ -44,8 +44,9 @@ test("leaderboard: first to each stop, best MPG, party car", () => {
     { stop_id: 3, car_id: 2, at: "2027-07-02T12:00:00Z" }, { stop_id: 3, car_id: 1, at: "2027-07-02T12:01:00Z" },
     { stop_id: 4, car_id: 2, at: "2027-07-02T14:00:00Z" },
   ];
-  const b = leaderboard([car(1, { economy: 12 }), car(2, { economy: 7 })], members, arrivals, 333, { fuel_price: 1, diesel_price: 1, kwh_price: 0.2 });
-  assert.deepEqual(b.wins, [{ car_id: 2, stops: 2 }, { car_id: 1, stops: 1 }]);
+  const b = leaderboard([car(1, { economy: 12, top_speed: 31 }), car(2, { economy: 7, top_speed: 33 }), car(3)], members, arrivals, 333, { fuel_price: 1, diesel_price: 1 });
+  assert.deepEqual(b.wins, [{ car_id: 2, stops: 2 }, { car_id: 1, stops: 1 }, { car_id: 3, stops: 0 }]);
+  assert.deepEqual(b.speeds, [{ car_id: 2, speed: 33 }, { car_id: 1, speed: 31 }]);
   assert.equal(b.bestMpg, 2);
   assert.equal(b.party, 1);
   assert.equal(b.firsts.length, 3);

@@ -2,18 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { ErrorLine } from "./ui";
+import { needsHomeScreen, pushSupported, setWantsPush, subscribeHere } from "@/lib/pushClient";
 
 type Prefs = { plan: boolean; reminders: boolean; trip: boolean };
 const CHOICES: { key: keyof Prefs; label: string; hint: string }[] = [
   { key: "plan", label: "Plan changes", hint: "Stops added, moved or removed, timeline and booking changes." },
   { key: "reminders", label: "Reminders", hint: "A week before, the day before, each morning of the trip, and bookings still not booked." },
-  { key: "trip", label: "On the trip", hint: "When a car reaches a stop, and messages from the planners." },
+  { key: "trip", label: "On the trip", hint: "When a car reaches a stop, the group radio, and messages from the planners." },
 ];
-
-const b64ToBytes = (b64: string) => {
-  const s = atob((b64 + "=".repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
-  return Uint8Array.from(s, c => c.charCodeAt(0));
-};
 
 /** Turn notifications on for this phone or computer, and pick what to hear about. */
 export default function NotificationsCard() {
@@ -28,10 +24,8 @@ export default function NotificationsCard() {
 
   useEffect(() => {
     (async () => {
-      const ok = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-      const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
-      setStandaloneNeeded(ios && !standalone);
+      const ok = pushSupported();
+      setStandaloneNeeded(needsHomeScreen());
       setSupported(ok);
       let endpoint = "";
       if (ok) {
@@ -49,10 +43,7 @@ export default function NotificationsCard() {
     try {
       const perm = await Notification.requestPermission();
       if (perm !== "granted") throw new Error("Notifications are blocked for this site. Allow them in the browser's site settings, then try again.");
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
-      const r = await fetch("/api/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sub.toJSON()) });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || "That didn't work. Try again.");
+      await subscribeHere(key);
       setOn(true);
       setMsg("Notifications are on for this device.");
     } catch (e) { setErr((e as Error).message); }
@@ -68,6 +59,7 @@ export default function NotificationsCard() {
         await fetch("/api/push", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
         await sub.unsubscribe();
       }
+      setWantsPush(false);
       setOn(false);
     } catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }

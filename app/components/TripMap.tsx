@@ -79,7 +79,7 @@ function kindFromClass(c: string): string | undefined {
   if (/campsite|camp_site|caravan/.test(c)) return "campsite";
   if (/lodging|hotel|motel|hostel/.test(c)) return "hotel";
   if (/restaurant|fast_food|cafe|bar|beer|ice_cream/.test(c)) return "food";
-  if (/fuel|charging/.test(c)) return "fuel";
+  if (/fuel/.test(c)) return "fuel";
   if (/attraction|museum|viewpoint|peak|waterfall|beach|park|monument/.test(c)) return "sight";
   return undefined;
 }

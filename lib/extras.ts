@@ -63,6 +63,69 @@ export function lineBetween(line: Pt[], stops: Pick<Stop, "lat" | "lng">[], from
   return line.slice(idx[from], idx[to] + 1);
 }
 
+// ---------- fewest fill-ups ----------
+
+/**
+ * Where the next fill-up can go. Starting full at `from` (km along the route) with `range` km per tank: anywhere from
+ * `lo` to `hi` keeps the total number of fill-ups as low as it can be. null when the tank reaches the end.
+ */
+export function nextFill(total: number, from: number, range: number): { lo: number; hi: number; left: number } | null {
+  if (!(range > 0) || total - from <= range) return null;
+  const hi = from + range;
+  // Fill-ups still needed after this one if it's as late as possible.
+  const left = Math.max(0, Math.ceil((total - hi) / range - 1e-9) - 1);
+  return { lo: Math.max(from, total - (left + 1) * range), hi, left };
+}
+
+/** The fewest fill-ups for a trip of `total` km. */
+export function fewestFills(total: number, range: number): number {
+  let n = 0, at = 0;
+  for (let f = nextFill(total, at, range); f; f = nextFill(total, at, range)) { n++; at = f.hi; if (n > 200) break; }
+  return n;
+}
+
+/** The car that has to stop first (of those with a tank size): the whole group stops when it does. */
+export function thirstiest(cars: Car[]): { car: Car; rangeKm: number } | null {
+  return cars.filter(c => rangeKm(c) > 0).map(car => ({ car, rangeKm: rangeKm(car) })).sort((a, b) => a.rangeKm - b.rangeKm)[0] ?? null;
+}
+
+/** The route line with its distances stretched to the real driving distance. */
+export function routeAlong(route: Pick<Route, "line" | "km">): number[] {
+  const along = alongKm(route.line);
+  const total = along[along.length - 1] || 1;
+  const k = route.km > 0 ? route.km / total : 1;
+  return along.map(a => a * k);
+}
+
+/** The piece of the line between two distances along it. */
+export function lineSlice(line: Pt[], along: number[], fromKm: number, toKm: number): Pt[] {
+  let a = along.findIndex(x => x >= fromKm); if (a < 0) a = line.length - 1;
+  let b = along.findIndex(x => x > toKm); if (b < 0) b = line.length;
+  a = Math.max(0, a - 1);
+  return line.slice(a, Math.max(b + 1, a + 2));
+}
+
+/** How far along the route a place is, looking only between two distances, and how far off it. */
+export function placeAlong(line: Pt[], along: number[], p: Pt, fromKm = 0, toKm = Infinity): { km: number; off: number } {
+  let best = { km: fromKm, off: Infinity };
+  for (let i = 0; i < line.length; i++) {
+    if (along[i] < fromKm || along[i] > toKm) continue;
+    const d = flatKm(line[i], p);
+    if (d < best.off) best = { km: along[i], off: d };
+  }
+  return best;
+}
+
+/** The best station for a fill-up: one that keeps the count lowest if there is one, close to the road, and late. */
+export function pickStation<T extends { lat: number; lng: number }>(finds: T[], line: Pt[], along: number[], win: { lo: number; hi: number }, from: number): { find: T; km: number; off: number } | null {
+  const list = finds.map(find => ({ find, ...placeAlong(line, along, [find.lat, find.lng], from, win.hi) }))
+    .filter(x => x.off < 3 && x.km > from + 1);
+  const good = list.filter(x => x.km >= win.lo);
+  // Inside the window any station is as good for the count, so an easy one near the road wins. Outside it, the furthest.
+  if (good.length) return good.sort((a, b) => Math.round(a.off * 2) - Math.round(b.off * 2) || b.km - a.km)[0];
+  return list.sort((a, b) => b.km - a.km)[0] ?? null;
+}
+
 // ---------- convoy ----------
 
 export interface ConvoyCar {
@@ -108,12 +171,14 @@ export function convoy(cars: Car[], members: Member[], locations: LiveLocation[]
 export interface Board {
   /** Stops each car got to first, most first. */
   wins: { car_id: number; stops: number }[];
-  bestMpg: number | null; greenest: number | null; cheapest: number | null; party: number | null;
+  bestMpg: number | null; cheapest: number | null; party: number | null;
+  /** Cars with a top speed (metres per second), fastest first. */
+  speeds: { car_id: number; speed: number }[];
   /** Each stop someone reached: who got there first. */
   firsts: { stop_id: number; car_id: number; at: string }[];
 }
 
-export function leaderboard(cars: Car[], members: Member[], arrivals: Arrival[], routeKm: number, trip: Pick<Trip, "fuel_price" | "diesel_price" | "kwh_price">): Board {
+export function leaderboard(cars: Car[], members: Member[], arrivals: Arrival[], routeKm: number, trip: Pick<Trip, "fuel_price" | "diesel_price">): Board {
   const firsts = new Map<number, Arrival>();
   for (const a of arrivals) { const f = firsts.get(a.stop_id); if (!f || a.at < f.at) firsts.set(a.stop_id, a); }
   const count = new Map<number, number>();
@@ -121,14 +186,14 @@ export function leaderboard(cars: Car[], members: Member[], arrivals: Arrival[],
   const wins = cars.map(c => ({ car_id: c.id, stops: count.get(c.id) ?? 0 })).sort((a, b) => b.stops - a.stops);
   const stats = carStats(cars, members, routeKm, trip);
   const top = <T,>(list: T[], score: (x: T) => number, id: (x: T) => number) => (list.length < 2 ? null : id([...list].sort((a, b) => score(a) - score(b))[0]));
-  const gas = cars.filter(c => c.fuel !== "electric" && c.economy > 0);
+  const gas = cars.filter(c => c.economy > 0);
   const crowded = stats.filter(s => s.people.length > 0);
   return {
     wins,
     bestMpg: top(gas, c => c.economy, c => c.id),
-    greenest: top(stats, s => s.co2lb, s => s.car_id),
     cheapest: top(crowded, s => s.perPerson, s => s.car_id),
     party: crowded.length < 2 ? null : [...crowded].sort((a, b) => b.people.length - a.people.length)[0].car_id,
+    speeds: cars.filter(c => (c.top_speed ?? 0) > 0).map(c => ({ car_id: c.id, speed: c.top_speed! })).sort((a, b) => b.speed - a.speed),
     firsts: [...firsts.values()].map(f => ({ stop_id: f.stop_id, car_id: f.car_id, at: f.at })),
   };
 }

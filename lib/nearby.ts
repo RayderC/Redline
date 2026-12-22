@@ -68,6 +68,36 @@ export function kmFromLine(pts: Pt[], p: Pt): number {
 
 interface OsmEl { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }
 
+/**
+ * The free servers are often busy, so the next one is asked when the last has failed or taken 5 seconds, and the
+ * first good answer wins.
+ */
+async function askOverpass(query: string): Promise<OsmEl[]> {
+  const done = new AbortController();
+  const ask = async (server: string) => {
+    const r = await fetch(server, { method: "POST", body: new URLSearchParams({ data: query }), headers: { "User-Agent": UA }, signal: AbortSignal.any([done.signal, AbortSignal.timeout(20_000)]) });
+    if (!r.ok) throw new Error(`${new URL(server).host} answered ${r.status}`);
+    // A busy or broken server can answer 200 with an error page instead of data.
+    if (!(r.headers.get("content-type") ?? "").includes("json")) throw new Error(`${new URL(server).host} sent an error page`);
+    const d = (await r.json()) as { elements?: OsmEl[]; remark?: string };
+    if (d.remark && /error|timed out/i.test(d.remark) && !d.elements?.length) throw new Error(d.remark.slice(0, 120));
+    return d.elements ?? [];
+  };
+  const tries: Promise<OsmEl[]>[] = [];
+  try {
+    for (const server of SERVERS) {
+      const t = ask(server);
+      t.catch(() => {});
+      tries.push(t);
+      const first = await Promise.race([Promise.any(tries).catch(() => null), new Promise<null>(r => setTimeout(() => r(null), 5000))]);
+      if (first) return first;
+    }
+    return await Promise.any(tries);
+  } catch (e) {
+    throw e instanceof AggregateError ? new Error(e.errors.map(x => (x as Error).message).join("; ").slice(0, 300)) : e;
+  } finally { done.abort(); }
+}
+
 const cache = new Map<string, { at: number; data: { finds: Find[]; more: boolean } }>();
 
 /** What's near the line. `view` (west, south, east, north) keeps it to the part of the map on screen. */
@@ -85,20 +115,7 @@ export async function findAlong(kind: FindKind, line: Pt[], view?: [number, numb
   // check happens here afterwards.
   const boxes = segmentBoxes(pts, k.radius / 1000);
   const query = `[out:json][timeout:25];(${boxes.flatMap(bx => k.tags.map(t => `${t}(${bx});`)).join("")});out center ${MAX_RESULTS * 4};`;
-  let els: OsmEl[] | null = null, lastErr: unknown;
-  for (const server of SERVERS) {
-    try {
-      const r = await fetch(server, { method: "POST", body: new URLSearchParams({ data: query }), headers: { "User-Agent": UA }, signal: AbortSignal.timeout(20_000) });
-      if (!r.ok) throw new Error(`Overpass answered ${r.status}`);
-      // A busy or broken server can answer 200 with an error page instead of data: try the next one.
-      if (!(r.headers.get("content-type") ?? "").includes("json")) throw new Error(`${new URL(server).host} sent an error page`);
-      const d = (await r.json()) as { elements?: OsmEl[]; remark?: string };
-      if (d.remark && /error|timed out/i.test(d.remark) && !d.elements?.length) throw new Error(d.remark.slice(0, 120));
-      els = d.elements ?? [];
-      break;
-    } catch (e) { lastErr = e; }
-  }
-  if (!els) throw lastErr instanceof Error ? lastErr : new Error("Overpass didn't answer");
+  const els = await askOverpass(query);
 
   const seen = new Set<string>();
   let finds: Find[] = [];

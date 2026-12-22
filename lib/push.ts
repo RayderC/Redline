@@ -2,6 +2,7 @@
 // Each person picks what they get: plan changes, reminders, and on-the-trip alerts.
 import * as webpush from "web-push";
 import db, { getSiteConfig, setSiteConfigKey } from "./db";
+import type { Report } from "./types";
 
 // Who's sending, as the push services see it. Apple refuses (403) a made-up address like "@x.invalid", so this is a
 // real one: VAPID_SUBJECT if set (Admin or the container), otherwise the same one ComicOrbit and LunarPage use.
@@ -36,7 +37,8 @@ export function isPushEndpoint(endpoint: unknown): endpoint is string {
 }
 
 export type NoticeKind = "plan" | "reminders" | "trip";
-export type Notice = { title: string; body: string; url?: string; tag?: string };
+export type Notice = { title: string; body: string; url?: string; tag?: string; urgent?: boolean };
+type Sub = { endpoint: string; p256dh: string; auth: string };
 
 /** Sends to every device of the people on a trip who want this kind of notice. Gone devices are forgotten. */
 export async function notifyTrip(tripId: number, kind: NoticeKind, n: Notice, exceptUserId?: number | null): Promise<number> {
@@ -46,31 +48,62 @@ export async function notifyTrip(tripId: number, kind: NoticeKind, n: Notice, ex
     JOIN users u ON u.id = p.user_id
     JOIN trip_members m ON m.user_id = u.id AND m.trip_id = ?
     WHERE u.disabled = 0 AND u.${col} = 1 AND (? IS NULL OR u.id != ?)
-  `).all(tripId, exceptUserId ?? null, exceptUserId ?? null) as { endpoint: string; p256dh: string; auth: string }[];
-  return send(subs, n);
+  `).all(tripId, exceptUserId ?? null, exceptUserId ?? null) as Sub[];
+  return (await send(subs, n)).size;
+}
+
+/** Like notifyTrip, but says who it reached: the phone's push service took it for at least one of their devices. */
+export async function notifyTripReport(tripId: number, kind: NoticeKind, n: Notice, exceptUserId: number): Promise<Report> {
+  const col = kind === "plan" ? "notify_plan" : kind === "reminders" ? "notify_reminders" : "notify_trip";
+  const people = db.prepare(`
+    SELECT u.id, COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS name, u.${col} AS wants FROM users u
+    JOIN trip_members m ON m.user_id = u.id AND m.trip_id = ? WHERE u.disabled = 0 AND u.id != ? ORDER BY name
+  `).all(tripId, exceptUserId) as { id: number; name: string; wants: number }[];
+  const devices = new Map(people.map(p => [p.id, db.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?").all(p.id) as Sub[]]));
+  const ok = await send(people.filter(p => p.wants).flatMap(p => devices.get(p.id)!), n);
+  const out: Report = { reached: [], missed: [] };
+  for (const p of people) {
+    const mine = devices.get(p.id)!;
+    if (!mine.length) out.missed.push({ name: p.name, why: "off" });
+    else if (!p.wants) out.missed.push({ name: p.name, why: "muted" });
+    else if (mine.some(s => ok.has(s.endpoint))) out.reached.push(p.name);
+    else out.missed.push({ name: p.name, why: "failed" });
+  }
+  return out;
 }
 
 export async function notifyUser(userId: number, n: Notice): Promise<number> {
-  const subs = db.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?").all(userId) as { endpoint: string; p256dh: string; auth: string }[];
-  return send(subs, n);
+  const subs = db.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?").all(userId) as Sub[];
+  return (await send(subs, { ...n, urgent: true })).size;
 }
 
-async function send(subs: { endpoint: string; p256dh: string; auth: string }[], n: Notice): Promise<number> {
-  if (!subs.length) return 0;
+/** Waits between tries when a push service is busy or doesn't answer. */
+const RETRY_MS = [1000, 3000];
+const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/** Sends to each device, trying again when it's worth it. Returns the endpoints that took it. */
+async function send(subs: Sub[], n: Notice): Promise<Set<string>> {
+  const sent = new Set<string>();
+  if (!subs.length) return sent;
   vapidPublicKey();
-  let sent = 0;
+  const { urgent, ...notice } = n;
+  // "high" wakes a sleeping phone now; "normal" can wait until it's next picked up.
+  const opts = { TTL: 12 * 3600, urgency: urgent ? "high" as const : "normal" as const, timeout: 8000 };
   await Promise.all(subs.map(async s => {
-    try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(n), { TTL: 12 * 3600, urgency: "normal" });
-      sent++;
+    for (let tries = 0; ; tries++) try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(notice), opts);
+      sent.add(s.endpoint);
+      return;
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
+      if ((code === undefined || code === 429 || code >= 500) && tries < RETRY_MS.length) { await pause(RETRY_MS[tries]); continue; }
       if (code === 404 || code === 410) db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").run(s.endpoint);
       else {
         let host = "?"; try { host = new URL(s.endpoint).hostname; } catch { /* kept as ? */ }
         const why = String((e as { body?: unknown }).body ?? "").replace(/\s+/g, " ").slice(0, 200);
         console.warn(`[push] ${host} refused (${code ?? "no answer"}): ${why || (e as Error).message}`);
       }
+      return;
     }
   }));
   return sent;

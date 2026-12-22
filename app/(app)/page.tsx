@@ -4,19 +4,18 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
 import OfflineSave from "@/app/components/OfflineSave";
-import { AddPhotos, PhotoStrip } from "@/app/components/Photos";
+import DayFolders, { useFolders } from "@/app/components/DayFolders";
+import GasPlan from "@/app/components/GasPlan";
+import MessageEveryone from "@/app/components/MessageEveryone";
 import { ConvoyCard, RangeCard } from "@/app/components/TripExtras";
-import { featureOn } from "@/lib/types";
-import PlaceLinks from "@/app/components/PlaceLinks";
-import { useWeather, WeatherChip } from "@/app/components/Weather";
+import { useWeather } from "@/app/components/Weather";
 import PlaceSearch, { type Place } from "@/app/components/PlaceSearch";
-import StopEditor from "@/app/components/StopEditor";
 import TripMap, { type MapPoint } from "@/app/components/TripMap";
 import TripSettings from "@/app/components/TripSettings";
 import { useLoadedTrip } from "@/app/components/TripContext";
-import { ErrorLine, fmtDay, fmtRange, useMoney, useRun } from "@/app/components/ui";
+import { ErrorLine, fmtRange, useMoney, useRun } from "@/app/components/ui";
 import { bestSpot, carStats, fmtMiles, fmtMinutes } from "@/lib/calc";
-import { kindOf, STOP_KINDS, type Stop, type StopKind } from "@/lib/types";
+import { STOP_KINDS, type StopKind } from "@/lib/types";
 
 /** A stop being added: shown on the map and in a card until it is saved or dropped. */
 interface Draft { lat: number; lng: number; name: string; address: string; kind: StopKind; index: number; looking: boolean; approx?: boolean }
@@ -28,14 +27,12 @@ export default function MapPage() {
   const money = useMoney(state);
   const { run, err, busy } = useRun();
   const [selected, setSelected] = useState<number | null>(null);
-  const [editing, setEditing] = useState<Stop | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [announce, setAnnounce] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState(false);
+  const folders = useFolders(trip.id);
   const finder = useFinder(route?.line ?? null);
   const [showIdeas, setShowIdeas] = useState(true);
   const [settings, setSettings] = useState(false);
-  const [dragId, setDragId] = useState<number | null>(null);
-  const [overId, setOverId] = useState<number | null>(null);
   const [fitKey, setFitKey] = useState("first");
 
   const weather = useWeather(trip.id, stops);
@@ -61,7 +58,9 @@ export default function MapPage() {
     if (!draft) return;
     const d = draft;
     const ok = await run(async () => {
-      const out = await act("stop.add", { name: d.name.trim() || "Dropped pin", address: d.address, lat: d.lat, lng: d.lng, kind: d.kind, index: d.index });
+      const out = await act("stop.add", { name: d.name.trim() || "Dropped pin", address: d.address, lat: d.lat, lng: d.lng, kind: d.kind, index: d.index,
+        // It joins the day it's driven on: the next stop's, or the last one's at the end.
+        day: stops[d.index]?.day ?? stops[d.index - 1]?.day ?? null });
       if (out.id) setSelected(out.id);
     });
     if (ok) setDraft(null);
@@ -71,17 +70,11 @@ export default function MapPage() {
     run(() => act("stop.update", { id, lat, lng }));
   }
 
-  function move(id: number, to: number) {
-    const ids = stops.map(s => s.id).filter(x => x !== id);
-    ids.splice(Math.max(0, Math.min(ids.length, to)), 0, id);
-    run(() => act("stop.reorder", { ids }));
-  }
-
   return (
     <div className="map-page">
       <section className="map-pane">
         <TripMap stops={stops} route={route} ideas={state.ideas} showIdeas={showIdeas && perms.member} locations={state.locations}
-          members={state.members} cars={state.cars} selected={selected} onSelect={id => { setDraft(null); setSelected(id); }}
+          members={state.members} cars={state.cars} selected={selected} onSelect={id => { setDraft(null); setSelected(id); folders.open(stops.find(s => s.id === id)?.day ?? ""); }}
           onMapClick={perms.planner ? (p: MapPoint) => startDraft(p, !p.name) : undefined}
           onMoveStop={perms.planner ? moveStop : undefined}
           finds={finder.finds} findEmoji={finder.emoji} onView={finder.setView}
@@ -142,7 +135,7 @@ export default function MapPage() {
               {stops.length > 2 && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { if (confirm("Flip the whole route around?")) run(() => act("stop.reverse")); }}><Icon name="swap" size={14} /> Reverse</button>}
               <button className="btn btn-ghost btn-sm" onClick={() => setFitKey(String(Date.now()))}><Icon name="locate" size={14} /> Show all</button>
               {stops.length > 0 && <OfflineSave route={route} stops={stops} />}
-              <button className="btn btn-ghost btn-sm" onClick={() => setAnnounce("")}>📣 Message everyone</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setAnnounce(true)}>📣 Message everyone</button>
             </div>
           </div>
         )}
@@ -153,6 +146,7 @@ export default function MapPage() {
           </div>
         )}
         <ConvoyCard />
+        <GasPlan />
         <RangeCard onFindGas={(line, label) => finder.run("gas", { line, label })} />
         {perms.member && state.ideas.some(i => i.lat != null && !i.stop_id) && (
           <label className="check-row" style={{ marginBottom: 10 }}><input type="checkbox" checked={showIdeas} onChange={e => setShowIdeas(e.target.checked)} /> Show ideas on the map 💡</label>
@@ -164,79 +158,11 @@ export default function MapPage() {
             <p className="empty-desc">{perms.planner ? "Search for where you're starting, then add campsites, sights and gas stops along the way." : "The planners haven't added any stops yet."}</p>
           </div>
         ) : (
-          <ol className="stop-list">
-            {stops.map((s, i) => {
-              const k = kindOf(s.kind);
-              const leg = route?.legs[i];
-              const open = selected === s.id;
-              return (
-                <li key={s.id}>
-                  <div className={`stop-row${open ? " stop-open" : ""}${overId === s.id && dragId !== s.id ? " stop-over" : ""}`}
-                    draggable={perms.planner}
-                    onDragStart={e => { setDragId(s.id); e.dataTransfer.effectAllowed = "move"; }}
-                    onDragOver={e => { if (dragId != null) { e.preventDefault(); setOverId(s.id); } }}
-                    onDragLeave={() => setOverId(o => (o === s.id ? null : o))}
-                    onDrop={e => { e.preventDefault(); if (dragId != null && dragId !== s.id) move(dragId, i); setDragId(null); setOverId(null); }}
-                    onDragEnd={() => { setDragId(null); setOverId(null); }}>
-                    <button type="button" className="stop-main" onClick={() => setSelected(open ? null : s.id)}>
-                      <span className="stop-num" style={{ "--pin": k.color } as React.CSSProperties}>{i + 1}</span>
-                      <span className="stop-text">
-                        <span className="stop-name">{k.emoji} {s.name}</span>
-                        <span className="stop-sub">
-                          {s.day && <span className="mini-chip">{fmtDay(s.day)}{s.arrive_time ? ` · ${s.arrive_time}` : ""}</span>}
-                          {s.nights > 0 && <span className="mini-chip">{s.nights} night{s.nights === 1 ? "" : "s"}</span>}
-                          <WeatherChip w={weather[s.id]} />
-                          {!s.day && s.address && <span className="stop-addr">{s.address}</span>}
-                        </span>
-                      </span>
-                    </button>
-                    {perms.planner && <span className="stop-drag" title="Drag to reorder"><Icon name="drag" size={16} /></span>}
-                  </div>
-                  {open && (
-                    <div className="stop-detail">
-                      <PlaceLinks lat={s.lat} lng={s.lng} name={s.name} address={s.address} />
-                      {weather[s.id]?.warn && <p className="draft-approx">⚠️ {weather[s.id].warn} forecast for this day.</p>}
-                      {(s.arrive_time || s.depart_time) && <p className="settings-hint">{s.arrive_time && <>Arrive {s.arrive_time}</>}{s.arrive_time && s.depart_time && " · "}{s.depart_time && <>Leave {s.depart_time}</>}</p>}
-                      {s.notes && <p className="stop-notes">{s.notes}</p>}
-                      {featureOn(trip, "photos") && <PhotoStrip photos={state.photos.filter(p => p.stop_id === s.id)} />}
-                      {state.bookings.filter(b => b.stop_id === s.id).map(b => (
-                        <p key={b.id} className="settings-hint">🎟️ {b.title}: {b.status === "todo" ? "not booked yet" : b.status}{b.site ? ` · site ${b.site}` : ""}</p>
-                      ))}
-                      <div className="flex gap-2" style={{ flexWrap: "wrap", marginTop: 8 }}>
-                        {s.url && <a className="btn btn-ghost btn-sm" href={s.url} target="_blank" rel="noreferrer"><Icon name="external" size={14} /> Website</a>}
-                        {perms.member && featureOn(trip, "photos") && <AddPhotos stopId={s.id} label="Photos" />}
-                        {perms.planner && <>
-                          <button className="btn btn-secondary btn-sm" onClick={() => setEditing(s)}><Icon name="edit" size={14} /> Edit</button>
-                          <button className="btn btn-ghost btn-sm" disabled={i === 0} onClick={() => move(s.id, i - 1)} aria-label="Move up"><Icon name="up" size={14} /></button>
-                          <button className="btn btn-ghost btn-sm" disabled={i === stops.length - 1} onClick={() => move(s.id, i + 1)} aria-label="Move down"><Icon name="down" size={14} /></button>
-                          <button className="btn btn-danger btn-sm" onClick={() => { if (confirm(`Remove ${s.name} from the route?`)) run(() => act("stop.delete", { id: s.id })); }}><Icon name="trash" size={14} /></button>
-                        </>}
-                      </div>
-                    </div>
-                  )}
-                  {leg && i < stops.length - 1 && (
-                    <div className="leg"><Icon name="car" size={13} /> {fmtMiles(leg.km)} · {fmtMinutes(leg.minutes)}</div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+          <DayFolders selected={selected} onSelect={setSelected} folders={folders} weather={weather} />
         )}
       </aside>
 
-      {editing && <StopEditor stop={editing} onClose={() => setEditing(null)} />}
-      {announce !== null && (
-        <Modal title="Message everyone" onClose={() => setAnnounce(null)} footer={
-          <button className="btn btn-primary" disabled={busy || !announce.trim()} onClick={async () => { if (await run(() => act("trip.announce", { text: announce }))) setAnnounce(null); }}>Send</button>}>
-          <div className="form-stack">
-            <p className="settings-hint">Goes to the phones of everyone on the trip who turned on &ldquo;On the trip&rdquo; notifications.</p>
-            <textarea className="form-input" rows={3} maxLength={300} autoFocus placeholder="Leaving the campsite in 10 minutes!" value={announce} onChange={e => setAnnounce(e.target.value)} />
-            <div className="chip-wrap">
-              {["Leaving in 10 minutes 🚗", "Gas stop next exit ⛽", "Food stop soon 🍔", "We're here! 🏕️"].map(t => <button key={t} type="button" className="filter-chip" onClick={() => setAnnounce(t)}>{t}</button>)}
-            </div>
-          </div>
-        </Modal>
-      )}
+      {announce && <MessageEveryone onClose={() => setAnnounce(false)} />}
       {settings && <Modal title="Trip settings" onClose={() => setSettings(false)}><TripSettings onDone={() => setSettings(false)} /></Modal>}
     </div>
   );

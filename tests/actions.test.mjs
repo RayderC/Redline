@@ -125,3 +125,137 @@ test("people who aren't on the trip can't change anything", () => {
   const stranger = { id: Number(db.prepare("INSERT INTO users (username, password) VALUES ('stranger','x')").run().lastInsertRowid) };
   refused(() => run(stranger, "idea.add", { title: "hi" }));
 });
+
+test("cars: only the owner, the driver or an admin can change one; planners can't", () => {
+  const car = run(joe, "car.add", { name: "Joe's other", economy: 9 }).id;
+  refused(() => run(friend, "car.update", { id: car, name: "Planner's now" }));
+  refused(() => run(friend, "car.delete", { id: car }));
+  refused(() => run(friend, "car.join", { user_id: joe.id, car_id: null }));
+  run(admin, "car.update", { id: car, color: "#22c55e" });
+  run(admin, "car.join", { user_id: friend.id, car_id: car });
+  // A rider can take the wheel of a car with no driver, and nothing else.
+  refused(() => run(friend, "car.update", { id: car, driver_id: friend.id }));
+  run(joe, "car.update", { id: car, driver_id: null });
+  refused(() => run(friend, "car.update", { id: car, driver_id: friend.id, name: "Mine" }));
+  run(friend, "car.update", { id: car, driver_id: friend.id });
+});
+
+test("dropping a stop in a day sets the day and the driving order", () => {
+  db.prepare("DELETE FROM stops WHERE trip_id = ?").run(T.id);
+  const add = (name, day, kind = "stop") => run(admin, "stop.add", { name, day, kind, lat: 44, lng: -79 }).id;
+  const names = () => trips.loadTrip(T, joe).stops.map(s => s.name).join(" ");
+  add("Home", null, "start");
+  const a = add("A", "2027-07-01"), b = add("B", "2027-07-02"), c = add("C", "2027-07-03");
+  add("End", null, "end");
+  run(friend, "stop.place", { id: c, day: "2027-07-01" });
+  assert.equal(names(), "Home A C B End");
+  run(friend, "stop.place", { id: b, day: "2027-07-01", before_id: a });
+  assert.equal(names(), "Home B A C End");
+  run(friend, "stop.place", { id: b, day: "2027-07-01", after_id: c });
+  assert.equal(names(), "Home A C B End");
+  run(friend, "stop.place", { id: a, day: "2027-07-04" });       // an empty day at the end, before the finish
+  assert.equal(names(), "Home C B A End");
+  run(friend, "stop.place", { id: a, day: "2027-06-30" });       // an empty day before the rest, after the start
+  assert.equal(names(), "Home A C B End");
+  run(friend, "stop.update", { id: c, day: "2027-07-02", name: "C" });  // out of place now, so it moves
+  assert.equal(names(), "Home A B C End");
+  run(friend, "stop.update", { id: b, day: "2027-06-30" });      // already fits, so it stays
+  assert.equal(names(), "Home A B C End");
+  run(friend, "stop.place", { id: c, day: null });
+  assert.equal(trips.loadTrip(T, joe).stops.find(s => s.id === c).day, null);
+  refused(() => run(joe, "stop.place", { id: a, day: null }));
+  const idea = run(joe, "idea.add", { title: "Falls", lat: 45, lng: -79 }).id;
+  run(friend, "idea.promote", { id: idea, day: "2027-06-30", after_id: a });
+  assert.equal(names(), "Home A Falls B C End");
+});
+
+test("anyone on the trip can edit an idea; deleting stays with its owner and planners", () => {
+  const id = run(admin, "idea.add", { title: "Lake" }).id;
+  run(joe, "idea.update", { id, title: "Lake swim" });
+  assert.equal(trips.loadTrip(T, joe).ideas.find(i => i.id === id).title, "Lake swim");
+  refused(() => run(joe, "idea.delete", { id }));
+});
+
+test("group radio: Spotify links only, members only", () => {
+  assert.throws(() => run(joe, "jam.set", { url: "https://evil.example/open.spotify.com" }), /Spotify link/);
+  assert.throws(() => run(joe, "jam.set", { url: "javascript:alert(1)" }), /Spotify link/);
+  run(joe, "jam.set", { url: "Join my Jam! https://spotify.link/AbC123?x=1" });
+  const cur = trips.tripById(T.id);
+  assert.equal(trips.loadTrip(cur, joe).trip.jam_url, "https://spotify.link/AbC123?x=1");
+  assert.equal(trips.loadTrip(cur, null).trip.jam_url, undefined);
+  run(friend, "jam.end");
+  assert.equal(trips.tripById(T.id).jam_url, "");
+});
+
+test("top speed: the fastest good reading per car, never public", () => {
+  const car = run(joe, "car.add", { name: "Quick", economy: 9 }).id;
+  run(joe, "location.share", { on: true });
+  const go = (speed, accuracy = 8) => run(joe, "location.set", { lat: 10, lng: 10, speed, accuracy });
+  go(30); go(25); go(60, 400); go(500);
+  assert.equal(trips.loadTrip(T, joe).cars.find(c => c.id === car).top_speed, 30);
+  assert.equal(trips.loadTrip(T, null).cars.find(c => c.id === car).top_speed, undefined);
+  run(joe, "location.share", { on: false });
+});
+
+test("a message says who it reached, and tries again when the push service is busy", async () => {
+  const wp = (await import("web-push"));
+  const push = await import("../lib/push.ts");
+  assert.ok(wp);
+  const { report } = actions.act(T, admin, "trip.announce", { text: "Leaving!" });
+  const r = await report;
+  assert.deepEqual(r.reached, []);
+  assert.ok(r.missed.length >= 2 && r.missed.every(m => m.why === "off"));
+  // A device whose service can't be reached: reported as failed, not dropped.
+  const crypto = await import("node:crypto");
+  const ecdh = crypto.createECDH("prime256v1"); ecdh.generateKeys();
+  db.prepare("INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth) VALUES ('https://127.0.0.1:9/x', ?, ?, ?)").run(joe.id, ecdh.getPublicKey("base64url"), crypto.randomBytes(16).toString("base64url"));
+  const t = Date.now();
+  const r2 = await push.notifyTripReport(T.id, "trip", { title: "x", body: "y" }, admin.id);
+  assert.equal(r2.missed.find(m => m.name === "joe").why, "failed");
+  assert.ok(Date.now() - t >= 3900, "it tried again");
+  db.prepare("UPDATE users SET notify_trip = 0 WHERE id = ?").run(joe.id);
+  assert.equal((await push.notifyTripReport(T.id, "trip", { title: "x", body: "y" }, admin.id)).missed.find(m => m.name === "joe").why, "muted");
+});
+
+test("OwnTracks: a secret link per person, only while sharing, in the order positions were taken", async () => {
+  const tr = await import("../lib/tracker.ts");
+  const key = tr.newTracker(joe.id).key;
+  const now = Date.now(), sec = Math.floor(now / 1000);
+  const at = (lat, ago, o = {}) => ({ _type: "location", lat, lon: 20, tst: sec - ago, vel: 90, acc: 10, cog: 180, ...o });
+  const loc = () => trips.loadTrip(T, joe).locations.find(l => l.user_id === joe.id);
+  assert.equal(tr.trackerPoint("x".repeat(32), at(1, 0)), false);
+  assert.equal(tr.trackerPoint("", at(1, 0)), false);
+  run(joe, "location.share", { on: false });
+  assert.equal(tr.trackerPoint(key, at(10, 0)), true);      // accepted, so the app doesn't pile them up, but not kept
+  assert.equal(loc(), undefined);
+  assert.ok(tr.trackerOf(joe.id).lastAt);
+  run(joe, "location.share", { on: true });
+  tr.trackerPoint(key, at(11, 60));
+  assert.equal(loc().lat, 11);
+  assert.equal(loc().speed, 25);                             // 90 km/h
+  tr.trackerPoint(key, at(9, 600));                          // saved up earlier, arrives late
+  tr.trackerPoint(key, at(8, 5 * 3600));
+  assert.equal(loc().lat, 11);
+  for (const junk of [null, "", [], { _type: "lwt" }, at("1", 0), at(500, 0), at(12, 0, { lon: null })]) assert.equal(tr.trackerPoint(key, junk), true);
+  assert.equal(loc().lat, 11);
+  tr.trackerPoint(key, at(12, -9999, { vel: -1, acc: -1, cog: 999 }));  // a phone clock that's ahead, odd extras
+  assert.equal(loc().lat, 12);
+  assert.ok(Date.parse(loc().at) <= Date.now());
+  // The time can't be set from an ordinary request.
+  assert.throws(() => run(sam2(), "location.set", { lat: 1, lng: 1, at: "2020-01-01" }));
+  // Arriving counts from when they were there.
+  const stop = run(admin, "stop.add", { name: "Far", lat: -30, lng: 20 }).id;
+  tr.trackerPoint(key, at(-30, 1800));
+  const a = trips.loadTrip(T, joe).arrivals.find(x => x.stop_id === stop);
+  assert.ok(Math.abs(now - 1800_000 - Date.parse(a.at)) < 2000);
+  // A new link ends the old one; a disabled account's stops working.
+  const key2 = tr.newTracker(joe.id).key;
+  assert.equal(tr.trackerPoint(key, at(1, 0)), false);
+  db.prepare("UPDATE users SET disabled = 1 WHERE id = ?").run(joe.id);
+  assert.equal(tr.trackerPoint(key2, at(1, 0)), false);
+  db.prepare("UPDATE users SET disabled = 0 WHERE id = ?").run(joe.id);
+  const cfg = JSON.parse(Buffer.from(decodeURIComponent(tr.trackerSetupLink("https://x.test/api/track/k", "joe").split("inline=")[1]), "base64").toString());
+  assert.equal(cfg._type, "configuration"); assert.equal(cfg.mode, 3); assert.equal(cfg.monitoring, 2); assert.equal(cfg.url, "https://x.test/api/track/k");
+  assert.ok(!JSON.stringify(trips.loadTrip(T, admin)).includes(key2), "links aren't in what others load");
+});
+const sam2 = () => ({ id: db.prepare("SELECT id FROM users WHERE username = 'friend'").get().id });

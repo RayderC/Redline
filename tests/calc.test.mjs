@@ -1,27 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { balances, carStats, daysBetween, fmtMiles, fmtMoney, kwhKmToMi, kwhMiToKm, l100ToMpg, mpgToL100, perGalToL, perLToGal, settleUp } from "../lib/calc.ts";
+import { balances, carStats, daysBetween, fmtMiles, fmtMoney, l100ToMpg, mpgToL100, perGalToL, perLToGal, settleUp } from "../lib/calc.ts";
 
-const trip = { fuel_price: 1.5, diesel_price: 2, kwh_price: 0.2 };
+const trip = { fuel_price: 1.5, diesel_price: 2 };
 const car = (id, o = {}) => ({ id, name: `c${id}`, model: "", emoji: "🚗", color: "#ffffff", fuel: "gas", economy: 10, seats: 5, driver_id: null, created_by: null, ...o });
 const m = (user_id, car_id = null) => ({ user_id, name: `u${user_id}`, role: "member", car_id });
 
 test("gas: gallons, cost and cost per person for every car over the whole route", () => {
   const [s] = carStats([car(1, { driver_id: 1 })], [m(1, 1), m(2, 1)], 500, trip);
   assert.equal(s.amount, 13.21);    // 500 km at 10 L/100 km = 50 L = 13.21 US gallons
-  assert.equal(s.unit, "gal");
   assert.equal(s.cost, 75);         // at 1.50/L
   assert.deepEqual(s.people, [1, 2]);
   assert.equal(s.perPerson, 37.5);
-  assert.equal(s.co2lb, 254.63);   // 115.5 kg
 });
 
-test("gas: diesel and electric use their own prices; an empty car still has a cost", () => {
-  const [d, e] = carStats([car(1, { fuel: "diesel", economy: 8 }), car(2, { fuel: "electric", economy: 20 })], [], 100, trip);
+test("gas: diesel uses its own price; an empty car still has a cost", () => {
+  const [d] = carStats([car(1, { fuel: "diesel", economy: 8 })], [], 100, trip);
   assert.equal(d.cost, 16);
-  assert.equal(e.unit, "kWh");
-  assert.equal(e.cost, 4);
-  assert.equal(e.co2lb, 0);
   assert.equal(d.perPerson, 16);
 });
 
@@ -75,11 +70,9 @@ test("a new stop goes where it adds the least driving, never before the start or
   assert.equal(bestSpot([], { lat: 1, lng: 1 }), 0);
 });
 
-test("US units on screen: miles, dollars, per gallon, kWh per 100 miles", () => {
+test("US units on screen: miles, dollars, per gallon", () => {
   assert.equal(fmtMiles(569), "354 mi");
   assert.equal(fmtMiles(12.4), "7.7 mi");
   assert.equal(fmtMoney(158.814), "$158.81");
   assert.equal(perLToGal(perGalToL(3.29)), 3.29);
-  assert.equal(kwhKmToMi(18), 29);
-  assert.ok(Math.abs(kwhMiToKm(29) - 18) < 0.05);
 });

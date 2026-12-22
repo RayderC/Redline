@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import Icon from "@/app/components/Icon";
 import LocationSharer from "@/app/components/LocationSharer";
+import PushNudge from "@/app/components/PushNudge";
 import { TripProvider, useTrip, type Me } from "@/app/components/TripContext";
 import { siteConfig } from "@/lib/siteConfig";
 import { featureOn } from "@/lib/types";
@@ -16,6 +17,7 @@ const NAV: NavItem[] = [
   { href: "/timeline", label: "Timeline", icon: "calendar", show: "timeline" },
   { href: "/cars", label: "Cars", icon: "car" },
   { href: "/bookings", label: "Bookings", icon: "tent", show: "member" },
+  { href: "/radio", label: "Group radio", icon: "music", show: "member" },
   { href: "/costs", label: "Costs", icon: "money", show: "member" },
   { href: "/lists", label: "Checklists", icon: "check", show: "member" },
   { href: "/ideas", label: "Ideas", icon: "bulb", show: "member" },
@@ -71,7 +73,7 @@ function Frame({ children }: { children: React.ReactNode }) {
     return true;
   };
   const items = NAV.filter(visible);
-  const tabs = items.filter(n => ["/", "/timeline", "/cars", "/costs"].includes(n.href)).slice(0, 4);
+  const tabs = items.filter(n => ["/", "/timeline", "/cars", "/recap"].includes(n.href)).slice(0, 4);
   const href = (h: string) => (["/trips", "/settings", "/admin"].includes(h) ? h : `${h}${q}`);
 
   const [offline, setOffline] = useState(false);
@@ -124,6 +126,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 
       <main className="dashboard-main has-tabbar">
         {offline && <div className="offline-bar">📵 No connection. You&apos;re seeing the plan saved on this device; changes will need signal.</div>}
+        {state && me && perms?.member && state.trip.status === "current" && <PushNudge />}
         {!me && <div className="guest-bar">You&apos;re looking at the plan. <Link href="/signup">Make an account</Link> to join in, or <Link href="/login">sign in</Link>.</div>}
         {tripParam && state && state.trip.status !== "current" && <div className="guest-bar">You&apos;re looking at a past trip. <Link href="/">Back to the current trip</Link></div>}
         {error && !state ? <div className="empty-state"><p className="empty-title">{error}</p><p className="empty-desc"><Link href="/" className="text-link">Go to the current trip</Link></p></div>
@@ -136,7 +139,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         {tabs.map(t => (
           <Link key={t.href} href={href(t.href)} className={`tabbar-item ${isActive(path, t.href) ? "active" : ""}`} aria-current={isActive(path, t.href) ? "page" : undefined}>
             <Icon name={t.icon} size={20} />
-            <span>{t.label === "Map & route" ? "Map" : t.label}</span>
+            <span>{t.href === "/" ? "Map" : t.href === "/recap" ? "Photos" : t.label}</span>
           </Link>
         ))}
         <button className="tabbar-item" onClick={() => setOpen(true)}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { Route, TripState } from "@/lib/types";
+import type { Report, Route, TripState } from "@/lib/types";
 
 export type Me = { id: number; username: string; isAdmin: boolean } | null;
 
@@ -14,7 +14,7 @@ interface Ctx {
   /** ?trip=<id> when looking at a past trip, else "" (the current trip). */
   tripParam: string;
   /** Sends one change (see lib/actions.ts). Throws with a readable message when it's refused. */
-  act: (action: string, body?: Record<string, unknown>) => Promise<{ id?: number }>;
+  act: (action: string, body?: Record<string, unknown>) => Promise<{ id?: number; report?: Report }>;
   reload: () => void;
   /** "live" when changes stream in; "polling" when the stream can't get through. */
   liveMode: "live" | "polling" | "off";
@@ -137,7 +137,7 @@ export function TripProvider({ me, tripParam, children }: { me: Me; tripParam: s
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...body, tripId: tripId ?? undefined, action }),
     });
-    const out = await json<{ id?: number }>(r);
+    const out = await json<{ id?: number; report?: Report }>(r);
     await load();
     return out;
   }, [tripId, load]);

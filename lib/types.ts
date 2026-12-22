@@ -2,7 +2,7 @@
 
 export type Role = "planner" | "member";
 export type StopKind = "start" | "campsite" | "hotel" | "food" | "sight" | "fuel" | "activity" | "stop" | "end";
-export type Fuel = "gas" | "diesel" | "electric";
+export type Fuel = "gas" | "diesel";
 export type CostCategory = "gas" | "camping" | "food" | "activity" | "supplies" | "lodging" | "other";
 export type BookingKind = "campsite" | "hotel" | "activity" | "ferry" | "rental" | "other";
 export type BookingStatus = "todo" | "booked" | "paid" | "cancelled";
@@ -14,7 +14,7 @@ export const STOP_KINDS: { id: StopKind; label: string; emoji: string; color: st
   { id: "food", label: "Food", emoji: "🍔", color: "#f59e0b" },
   { id: "sight", label: "Sight / viewpoint", emoji: "📸", color: "#22d3ee" },
   { id: "activity", label: "Activity", emoji: "🥾", color: "#ec4899" },
-  { id: "fuel", label: "Gas / charging", emoji: "⛽", color: "#ef4444" },
+  { id: "fuel", label: "Gas", emoji: "⛽", color: "#ef4444" },
   { id: "stop", label: "Stop", emoji: "📍", color: "#a855f7" },
   { id: "end", label: "Finish", emoji: "🏠", color: "#f97316" },
 ];
@@ -49,11 +49,13 @@ export const BOOKING_STATUS: { id: BookingStatus; label: string }[] = [
 export interface Trip {
   id: number; name: string; description: string; start_date: string | null; end_date: string | null;
   status: "current" | "past" | "draft"; is_public: number; timeline_on: number; currency: string;
-  fuel_price: number; diesel_price: number; kwh_price: number;
+  fuel_price: number; diesel_price: number;
   /** The secret in the trip's calendar link. Only people on the trip get it. */
   calendar_token?: string;
   /** Extras turned off for this trip, comma separated: range, convoy, photos, board. */
   features_off?: string;
+  /** The Spotify Jam everyone's listening to. Only people on the trip get it. */
+  jam_url?: string; jam_by?: number | null; jam_at?: string | null;
 }
 
 /** Extras a planner can turn off per trip. */
@@ -61,7 +63,7 @@ export const FEATURES = [
   { id: "range", label: "Gas range warnings", hint: "Flags stretches longer than a car's tank can go." },
   { id: "convoy", label: "Convoy view", hint: "How far apart the cars are, and when each gets to the next stop." },
   { id: "photos", label: "Photos and trip recap", hint: "Photos at each stop, and a recap page after the trip." },
-  { id: "board", label: "Car leaderboard", hint: "Who got to each stop first, best MPG and more." },
+  { id: "board", label: "Car leaderboard", hint: "Who got to each stop first, top speed, best MPG and more." },
 ] as const;
 export type Feature = (typeof FEATURES)[number]["id"];
 export const featureOn = (trip: Pick<Trip, "features_off">, f: Feature) => !(trip.features_off ?? "").split(",").includes(f);
@@ -79,9 +81,11 @@ export interface EventItem { id: number; day: string; time: string; title: strin
 
 export interface Car {
   id: number; name: string; model: string; emoji: string; color: string; fuel: Fuel; economy: number; seats: number;
-  /** Litres (kWh for electric). 0: not set. */
+  /** Litres. 0: not set. */
   tank: number;
   driver_id: number | null; created_by: number | null;
+  /** Fastest seen by live location, metres per second. 0: none yet. Members only. */
+  top_speed?: number;
 }
 
 export interface Cost {
@@ -116,6 +120,9 @@ export interface Route {
   minutes: number;
   straight: boolean;
 }
+
+/** Who a message got to, and why it didn't get to the others. */
+export interface Report { reached: string[]; missed: { name: string; why: "off" | "muted" | "failed" }[] }
 
 /** What this person may do on this trip. */
 export interface Perms {

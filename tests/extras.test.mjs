@@ -11,7 +11,7 @@ test("typed addresses get their short forms spelled out", async () => {
 });
 
 test("the trip calendar has the trip, stops with days, plans and check-ins", () => {
-  const trip = { id: 3, name: "Algonquin loop", description: "", start_date: "2027-07-02", end_date: "2027-07-05", status: "current", is_public: 1, timeline_on: 1, currency: "CAD", fuel_price: 1.5, diesel_price: 1.7, kwh_price: 0.2 };
+  const trip = { id: 3, name: "Algonquin loop", description: "", start_date: "2027-07-02", end_date: "2027-07-05", status: "current", is_public: 1, timeline_on: 1, currency: "CAD", fuel_price: 1.5, diesel_price: 1.7 };
   const stops = [
     { id: 1, position: 0, name: "Toronto, the city", kind: "start", lat: 43.65, lng: -79.38, address: "Toronto, Ontario", day: "2027-07-02", arrive_time: "08:00", depart_time: "", nights: 0, notes: "", url: "" },
     { id: 2, position: 1, name: "Somewhere", kind: "stop", lat: 45, lng: -78, address: "", day: null, arrive_time: "", depart_time: "", nights: 0, notes: "", url: "" },

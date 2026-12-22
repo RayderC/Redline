@@ -2,7 +2,7 @@
 // - Offline: the plan, the pages you've opened and the map around the route are kept on the device, so the trip
 //   still works at a campsite with no signal. Online, everything comes fresh from the server first.
 // - Notifications: shows pushes and opens Redline when one is tapped.
-const STATIC = 'redline-static-v2';
+const STATIC = 'redline-static-v3';
 const PAGES = 'redline-pages-v2';
 const TILES = 'redline-tiles-v1';
 const KEEP = [STATIC, PAGES, TILES];
@@ -89,8 +89,26 @@ self.addEventListener('push', (event) => {
     icon: '/icons/icon-192x192.png',
     badge: '/icons/icon-192x192.png',
     tag: data.tag,
+    // Without this, a second notice with the same tag replaces the first one silently.
+    renotify: !!data.tag,
     data: { url: data.url || '/' },
   }));
+});
+
+// The browser swapped this device's push address for a new one: tell the server, or notifications quietly stop.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil((async () => {
+    const old = event.oldSubscription;
+    let sub = event.newSubscription || await self.registration.pushManager.getSubscription();
+    if (!sub) {
+      const { publicKey } = await (await fetch('/api/push')).json();
+      const s = atob((publicKey + '='.repeat((4 - (publicKey.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+      sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(s, c => c.charCodeAt(0)) });
+    }
+    const send = (method, body) => fetch('/api/push', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    await send('POST', sub.toJSON());
+    if (old && old.endpoint !== sub.endpoint) await send('DELETE', { endpoint: old.endpoint });
+  })());
 });
 
 self.addEventListener('notificationclick', (event) => {

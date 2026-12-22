@@ -1,9 +1,10 @@
 // Every change to a trip goes through here: one place that checks the input and who's allowed.
-// Planners change anything. Members change their own things: their car, costs they paid, lists, ideas.
+// Planners change the plan. Members change their own things: costs they paid, lists. Anyone can edit an idea.
+// Someone else's car is for admins only.
 import db from "./db";
 import { bump } from "./live";
 import { kmBetween } from "./calc";
-import { firstTime, notifyTrip, planChanged } from "./push";
+import { firstTime, notifyTrip, notifyTripReport, planChanged } from "./push";
 import { membership, permsFor, type Viewer } from "./trips";
 import { removePhotoFiles } from "./photos";
 import { BOOKING_KINDS, BOOKING_STATUS, COST_CATEGORIES, FEATURES, STOP_KINDS, type Trip } from "./types";
@@ -13,7 +14,9 @@ export class ActionError extends Error {
   constructor(message: string, status = 400) { super(message); this.status = status; }
 }
 
-type Body = Record<string, unknown>;
+/** When a position was taken (ms), for ones that arrive late. A symbol, so a request from outside can't set it. */
+export const FIX_AT = Symbol("fix-at");
+type Body = Record<string, unknown> & { [FIX_AT]?: number };
 
 // ---------- input checks ----------
 const str = (v: unknown, max: number, field: string, required = false): string => {
@@ -59,6 +62,16 @@ const url = (v: unknown): string => {
   try { const u = new URL(full); if (u.protocol !== "http:" && u.protocol !== "https:") throw 0; return u.href; }
   catch { throw new ActionError("That link doesn't look right."); }
 };
+/** A Spotify Jam link, as Spotify's Share button gives it. */
+const jamLink = (v: unknown): string => {
+  // Sharing from a phone copies a sentence with the link in it.
+  const hit = /https:\/\/[^\s<>"]+/i.exec(str(v, 2000, "The link", true));
+  try {
+    const u = new URL(hit?.[0] ?? "");
+    if (!["open.spotify.com", "spotify.link", "spotify.app.link"].includes(u.hostname)) throw 0;
+    return u.href;
+  } catch { throw new ActionError("That isn't a Spotify link. In Spotify, open the Jam, tap Share link, copy it and paste it here."); }
+};
 const color = (v: unknown): string => {
   const s = String(v ?? "");
   if (!/^#[0-9a-f]{6}$/i.test(s)) throw new ActionError("Pick a color.");
@@ -99,6 +112,10 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
   const mine = (row: { created_by?: number | null }, ...also: (number | null | undefined)[]) => {
     if (!p.planner && row.created_by !== me && !also.includes(me)) throw new ActionError("You can only change things you added.", 403);
   };
+  // Someone else's car: admins only, not planners.
+  const myCar = (row: { created_by: number | null; driver_id: number | null }) => {
+    if (!p.admin && row.created_by !== me && row.driver_id !== me) throw new ActionError("Only an admin can change someone else's car.", 403);
+  };
   const touch = () => db.prepare("UPDATE trips SET updated_at = datetime('now') WHERE id = ?").run(T);
 
   const result = db.transaction((): { id?: number; announce?: string } => {
@@ -116,7 +133,6 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
           currency: () => "USD",
           fuel_price: v => num(v, "Gas price", 0, 20),
           diesel_price: v => num(v, "Diesel price", 0, 20),
-          kwh_price: v => num(v, "Charging price", 0, 10),
           features_off: v => {
             const list = (Array.isArray(v) ? v : String(v ?? "").split(",")).map(x => String(x).trim()).filter(Boolean);
             if (list.some(x => !FEATURES.some(f => f.id === x))) throw new ActionError("Unknown extra.");
@@ -151,6 +167,7 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
       case "stop.update": {
         planner();
         const row = own<{ trip_id: number }>("stops", body.id, T, "stop");
+        const oldDay = (row as unknown as { day: string | null }).day;
         const [cols, vals] = pick(body, {
           name: v => str(v, 200, "The stop's name", true),
           kind: v => oneOf(v, STOP_KINDS, "The kind of stop"),
@@ -164,6 +181,18 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
           url,
         });
         if (cols.length) db.prepare(`UPDATE stops SET ${cols.join(", ")} WHERE id = ?`).run(...vals, row.id);
+        const day = "day" in body ? date(body.day, "The day") : oldDay;
+        if (day && day !== oldDay) placeStop(T, row.id, day, {}, true);
+        touch();
+        return {};
+      }
+      // Dropped into a day (and next to another stop, when one is given): sets the day and the driving order together.
+      case "stop.place": {
+        planner();
+        const row = own<{ trip_id: number }>("stops", body.id, T, "stop");
+        const day = date(body.day, "The day");
+        db.prepare("UPDATE stops SET day = ? WHERE id = ?").run(day, row.id);
+        placeStop(T, row.id, day, { before: optId(body.before_id), after: optId(body.after_id) });
         touch();
         return {};
       }
@@ -226,7 +255,7 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
       case "car.add": {
         const info = db.prepare("INSERT INTO cars (trip_id, name, model, emoji, color, fuel, economy, seats, tank, driver_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .run(T, str(body.name, 60, "The car's name", true), str(body.model, 100, "Make and model"), str(body.emoji || "🚗", 16, "Emoji"),
-            color(body.color ?? "#a855f7"), oneOf(body.fuel, [{ id: "gas" }, { id: "diesel" }, { id: "electric" }] as const, "Fuel", "gas"),
+            color(body.color ?? "#a855f7"), oneOf(body.fuel, [{ id: "gas" }, { id: "diesel" }] as const, "Fuel", "gas"),
             num(body.economy ?? 9, "Fuel use", 0.5, 80), int(body.seats ?? 5, "Seats"), num(body.tank ?? 0, "Tank size", 0, 500), me, me);
         const id = Number(info.lastInsertRowid);
         // Making a car puts you in it, as its driver.
@@ -235,14 +264,17 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
       }
       case "car.update": {
         const row = own<{ trip_id: number; created_by: number | null; driver_id: number | null }>("cars", body.id, T, "car");
-        mine(row, row.driver_id);
+        // A car without a driver: someone riding in it can take the wheel.
+        const takingWheel = row.driver_id == null && Number(body.driver_id) === me && membership(T, me)?.car_id === row.id
+          && Object.keys(body).every(k => ["id", "driver_id", "tripId", "action"].includes(k));
+        if (!takingWheel) myCar(row);
         const members = memberIds(T);
         const [cols, vals] = pick(body, {
           name: v => str(v, 60, "The car's name", true),
           model: v => str(v, 100, "Make and model"),
           emoji: v => str(v || "🚗", 16, "Emoji"),
           color,
-          fuel: v => oneOf(v, [{ id: "gas" }, { id: "diesel" }, { id: "electric" }] as const, "Fuel"),
+          fuel: v => oneOf(v, [{ id: "gas" }, { id: "diesel" }] as const, "Fuel"),
           economy: v => num(v, "Fuel use", 0.5, 80),
           tank: v => num(v ?? 0, "Tank size", 0, 500),
           seats: v => { const n = int(v, "Seats"); if (n < 1 || n > 60) throw new ActionError("Seats doesn't look right."); return n; },
@@ -254,14 +286,14 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
       }
       case "car.delete": {
         const row = own<{ trip_id: number; created_by: number | null; driver_id: number | null }>("cars", body.id, T, "car");
-        mine(row, row.driver_id);
+        myCar(row);
         db.prepare("DELETE FROM cars WHERE id = ?").run(row.id);
         return {};
       }
       case "car.join": {
-        // Pick the car you're riding in (or none). Planners can seat other people too.
+        // Pick the car you're riding in (or none). Admins can seat other people too.
         const who = body.user_id != null ? int(body.user_id, "id") : me;
-        if (who !== me) planner();
+        if (who !== me && !p.admin) throw new ActionError("Only an admin can move other people between cars.", 403);
         if (!membership(T, who)) throw new ActionError("They're not on this trip.");
         const carId = optId(body.car_id);
         if (carId != null) {
@@ -395,8 +427,8 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
         return { id };
       }
       case "idea.update": {
-        const row = own<{ trip_id: number; created_by: number | null }>("ideas", body.id, T, "idea");
-        mine(row);
+        // Anyone on the trip can improve an idea; only its owner or a planner can delete it.
+        const row = own<{ trip_id: number }>("ideas", body.id, T, "idea");
         const [cols, vals] = pick(body, {
           title: v => str(v, 200, "The idea", true),
           notes: v => str(v, 4000, "Notes"),
@@ -428,6 +460,11 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
         if (idea.lat == null || idea.lng == null) throw new ActionError("Give the idea a place on the map first.");
         if (idea.stop_id && db.prepare("SELECT 1 FROM stops WHERE id = ?").get(idea.stop_id)) throw new ActionError("That idea is on the route already.");
         const { id } = runInner(trip, viewer, "stop.add", { name: idea.title, kind: idea.kind, lat: idea.lat, lng: idea.lng, address: idea.address, notes: idea.notes, url: idea.url, index: body.index });
+        const day = date(body.day, "The day");
+        if (day) {
+          db.prepare("UPDATE stops SET day = ? WHERE id = ?").run(day, id);
+          placeStop(T, id!, day, { before: optId(body.before_id), after: optId(body.after_id) });
+        }
         db.prepare("UPDATE ideas SET stop_id = ? WHERE id = ?").run(id, idea.id);
         return { id };
       }
@@ -477,6 +514,16 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
         return { announce: str(body.text, 300, "The message", true) };
       }
 
+      // ---------- group radio: the Spotify Jam everyone joins ----------
+      case "jam.set": {
+        db.prepare("UPDATE trips SET jam_url = ?, jam_by = ?, jam_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").run(jamLink(body.url), me, T);
+        return {};
+      }
+      case "jam.end": {
+        db.prepare("UPDATE trips SET jam_url = '', jam_by = NULL, jam_at = NULL WHERE id = ?").run(T);
+        return {};
+      }
+
       // ---------- live location ----------
       case "location.share": {
         const on = bool(body.on);
@@ -507,9 +554,11 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
       case "location.set": {
         const m = membership(T, me);
         if (!m?.sharing_location) throw new ActionError("Turn on location sharing first.");
-        db.prepare(`INSERT INTO locations (trip_id, user_id, lat, lng, accuracy, heading, speed, at) VALUES (?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-          ON CONFLICT(trip_id, user_id) DO UPDATE SET lat = excluded.lat, lng = excluded.lng, accuracy = excluded.accuracy, heading = excluded.heading, speed = excluded.speed, at = excluded.at`)
-          .run(T, me, lat(body.lat), lng(body.lng), optNum(body.accuracy, "Accuracy", 0, 1e6), optNum(body.heading, "Heading", 0, 360), optNum(body.speed, "Speed", 0, 1000));
+        db.prepare(`INSERT INTO locations (trip_id, user_id, lat, lng, accuracy, heading, speed, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(trip_id, user_id) DO UPDATE SET lat = excluded.lat, lng = excluded.lng, accuracy = excluded.accuracy, heading = excluded.heading, speed = excluded.speed, at = excluded.at
+          WHERE excluded.at > locations.at`)
+          .run(T, me, lat(body.lat), lng(body.lng), optNum(body.accuracy, "Accuracy", 0, 1e6), optNum(body.heading, "Heading", 0, 360), optNum(body.speed, "Speed", 0, 1000), new Date(body[FIX_AT] ?? Date.now()).toISOString());
+        topSpeed(T, me, body);
         return {};
       }
 
@@ -518,6 +567,49 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
     }
   })();
   return result;
+}
+
+/**
+ * Puts a stop in the driving order to match its day: next to `before`/`after` when given, otherwise at the end of that
+ * day's stops, or between the days around it. `gentle` leaves it alone when it already sits between the right days.
+ */
+function placeStop(tripId: number, id: number, day: string | null, near: { before?: number | null; after?: number | null }, gentle = false) {
+  const all = db.prepare("SELECT id, day, kind FROM stops WHERE trip_id = ? ORDER BY position, id").all(tripId) as { id: number; day: string | null; kind: string }[];
+  const was = all.findIndex(s => s.id === id);
+  const rest = all.filter(s => s.id !== id);
+  let at = -1;
+  if (near.before != null) at = rest.findIndex(s => s.id === near.before);
+  else if (near.after != null) { const i = rest.findIndex(s => s.id === near.after); at = i < 0 ? -1 : i + 1; }
+  if (at < 0) {
+    if (!day) return;
+    if (gentle && rest.slice(0, was).every(s => !s.day || s.day <= day) && rest.slice(was).every(s => !s.day || s.day >= day)) return;
+    const last = rest.findLastIndex(s => !!s.day && s.day <= day);
+    if (last >= 0) at = last + 1;
+    else {
+      const next = rest.findIndex(s => !!s.day && s.day > day);
+      at = next < 0 ? was : next;
+    }
+    // An undated start stays first, and the finish stays last.
+    if (at === 0 && rest[0]?.kind === "start") at = 1;
+    if (at === rest.length && rest.length > 1 && rest[at - 1].kind === "end") at--;
+  }
+  rest.splice(at, 0, all[was]);
+  const set = db.prepare("UPDATE stops SET position = ? WHERE id = ?");
+  rest.forEach((s, i) => set.run(i, s.id));
+}
+
+/** The car someone's in: the one they picked, or the one they drive. */
+function carOf(tripId: number, userId: number) {
+  return (db.prepare("SELECT c.id, c.name, c.emoji FROM trip_members m JOIN cars c ON c.id = m.car_id WHERE m.trip_id = ? AND m.user_id = ?").get(tripId, userId)
+    ?? db.prepare("SELECT id, name, emoji FROM cars WHERE trip_id = ? AND driver_id = ? LIMIT 1").get(tripId, userId)) as { id: number; name: string; emoji: string } | undefined;
+}
+
+/** Keeps each car's fastest speed for the leaderboard. Shaky GPS readings and impossible speeds don't count. */
+function topSpeed(tripId: number, userId: number, body: Body) {
+  const speed = Number(body.speed ?? 0), accuracy = body.accuracy == null || body.accuracy === "" ? Infinity : Number(body.accuracy);
+  if (!(speed > 4.5) || speed > 90 || !(accuracy <= 50)) return;     // 10 to 200 mph
+  const car = carOf(tripId, userId);
+  if (car) db.prepare("UPDATE cars SET top_speed = ?, top_speed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND top_speed < ?").run(speed, car.id, speed);
 }
 
 /** One action inside another (it's already in a transaction; better-sqlite3 nests them as savepoints). */
@@ -551,8 +643,13 @@ function notices(trip: Trip, viewer: Viewer, action: string, body: Body, out: Re
   const me = viewer.id;
   const fail = (e: unknown) => console.warn("[push]", (e as Error).message);
   if (action === "trip.announce") {
-    notifyTrip(trip.id, "trip", { title: `📣 ${whoIs(me)}`, body: String(out.announce), url: "/", tag: `msg-${Date.now()}` }, me).catch(fail);
+    // The sender waits for this one, to see who it reached.
+    out.report = notifyTripReport(trip.id, "trip", { title: `📣 ${whoIs(me)}`, body: String(out.announce), url: "/", tag: `msg-${Date.now()}`, urgent: true }, me);
     delete out.announce;
+    return;
+  }
+  if (action === "jam.set") {
+    notifyTrip(trip.id, "trip", { title: `🎵 ${whoIs(me)} started the group radio`, body: "Tap to join the Jam.", url: "/radio", tag: `jam-${trip.id}`, urgent: true }, me).catch(fail);
     return;
   }
   if (action === "location.set") return arrivals(trip, me, body);
@@ -564,6 +661,11 @@ function notices(trip: Trip, viewer: Viewer, action: string, body: Body, out: Re
       const n = nameOf("stops", body.id);
       const keys = Object.keys(body).filter(k => !["id", "action", "tripId"].includes(k));
       what = keys.every(k => k === "lat" || k === "lng") ? `moved ${n} on the map` : `changed ${n}`;
+      break;
+    }
+    case "stop.place": {
+      const d = (db.prepare("SELECT day FROM stops WHERE id = ?").get(Number(body.id)) as { day: string | null } | undefined)?.day;
+      what = `moved ${nameOf("stops", body.id)}${d ? ` to ${new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}` : ""}`;
       break;
     }
     case "stop.delete": what = `removed ${before || "a stop"}`; break;
@@ -586,14 +688,14 @@ function arrivals(trip: Trip, userId: number, body: Body) {
   const stops = db.prepare("SELECT id, name, lat, lng FROM stops WHERE trip_id = ? AND kind != 'start'").all(trip.id) as { id: number; name: string; lat: number; lng: number }[];
   const at = stops.find(s => kmBetween(s, here) < 0.5);
   if (!at) return;
-  // Their car: the one they picked, or the one they drive.
-  const car = (db.prepare("SELECT c.id, c.name, c.emoji FROM trip_members m JOIN cars c ON c.id = m.car_id WHERE m.trip_id = ? AND m.user_id = ?").get(trip.id, userId)
-    ?? db.prepare("SELECT id, name, emoji FROM cars WHERE trip_id = ? AND driver_id = ? LIMIT 1").get(trip.id, userId)) as { id: number; name: string; emoji: string } | undefined;
+  const car = carOf(trip.id, userId);
   // The leaderboard's record: the first time each car gets there.
-  if (car && db.prepare("INSERT OR IGNORE INTO stop_arrivals (stop_id, car_id, trip_id, user_id, at) VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))").run(at.id, car.id, trip.id, userId).changes) bump(trip.id);
+  if (car && db.prepare("INSERT OR IGNORE INTO stop_arrivals (stop_id, car_id, trip_id, user_id, at) VALUES (?, ?, ?, ?, ?)").run(at.id, car.id, trip.id, userId, new Date(body[FIX_AT] ?? Date.now()).toISOString()).changes) bump(trip.id);
   const key = car ? `arrive:${trip.id}:car${car.id}:${at.id}` : `arrive:${trip.id}:u${userId}:${at.id}`;
   if (!firstTime(key)) return;
+  // Old news from a stretch with no signal: it counts for the leaderboard, but nobody needs a buzz about it.
+  if (Date.now() - (body[FIX_AT] ?? Date.now()) > 15 * 60_000) return;
   const who = car ? `${car.emoji} ${car.name}` : whoIs(userId);
-  notifyTrip(trip.id, "trip", { title: `${who} made it to ${at.name}`, body: trip.name, url: "/", tag: `arrive-${at.id}` }, userId)
+  notifyTrip(trip.id, "trip", { title: `${who} made it to ${at.name}`, body: trip.name, url: "/", tag: `arrive-${at.id}`, urgent: true }, userId)
     .catch(e => console.warn("[push]", (e as Error).message));
 }

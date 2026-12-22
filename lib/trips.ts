@@ -72,13 +72,14 @@ export function loadTrip(trip: Trip, viewer: Viewer | null | undefined): TripSta
   const events = trip.timeline_on || perms.planner
     ? db.prepare("SELECT id, day, time, title, notes, stop_id FROM events WHERE trip_id = ? ORDER BY day, time, id").all(id) as EventItem[]
     : [];
-  const cars = db.prepare("SELECT id, name, model, emoji, color, fuel, economy, seats, tank, driver_id, created_by FROM cars WHERE trip_id = ? ORDER BY id").all(id) as Car[];
+  const cars = db.prepare("SELECT id, name, model, emoji, color, fuel, economy, seats, tank, driver_id, created_by, top_speed FROM cars WHERE trip_id = ? ORDER BY id").all(id) as Car[];
+  if (!perms.member) cars.forEach(c => { delete c.top_speed; });
 
   const me = viewer ? db.prepare("SELECT id, username, display_name FROM users WHERE id = ?").get(viewer.id) as { id: number; username: string; display_name: string } | undefined : undefined;
 
   // The calendar link's secret is for people on the trip only; it's made the first time one of them looks.
   let shown: Trip = { ...trip };
-  if (!perms.member) delete shown.calendar_token;
+  if (!perms.member) { delete shown.calendar_token; delete shown.jam_url; delete shown.jam_by; delete shown.jam_at; }
   else if (!trip.calendar_token) {
     const token = crypto.randomBytes(18).toString("base64url");
     db.prepare("UPDATE trips SET calendar_token = ? WHERE id = ? AND calendar_token = ''").run(token, id);

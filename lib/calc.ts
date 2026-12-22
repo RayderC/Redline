@@ -3,18 +3,13 @@ import type { Car, Cost, Member, Trip } from "./types";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Kilograms of CO2 from burning one litre. */
-const CO2_PER_LITRE: Record<string, number> = { gas: 2.31, diesel: 2.68, electric: 0 };
-
 export interface CarStats {
   car_id: number;
   people: number[];          // driver first, then passengers
   km: number;
-  amount: number;            // US gallons, or kWh for electric
-  unit: "gal" | "kWh";
+  amount: number;            // US gallons
   cost: number;
   perPerson: number;
-  co2lb: number;
 }
 
 /** Everyone in a car: the driver plus whoever picked it. */
@@ -25,22 +20,20 @@ export function carPeople(car: Car, members: Member[]): number[] {
 }
 
 /** Every car drives the whole route, so each one's estimate is just its economy over the trip's distance. */
-export function carStats(cars: Car[], members: Member[], routeKm: number, trip: Pick<Trip, "fuel_price" | "diesel_price" | "kwh_price">): CarStats[] {
+export function carStats(cars: Car[], members: Member[], routeKm: number, trip: Pick<Trip, "fuel_price" | "diesel_price">): CarStats[] {
   return cars.map(car => {
     const people = carPeople(car, members);
-    const used = Math.max(0, routeKm) * Math.max(0, car.economy) / 100;   // litres, or kWh
-    const price = car.fuel === "electric" ? trip.kwh_price : car.fuel === "diesel" ? trip.diesel_price : trip.fuel_price;
+    const used = Math.max(0, routeKm) * Math.max(0, car.economy) / 100;   // litres
+    const price = car.fuel === "diesel" ? trip.diesel_price : trip.fuel_price;
     const cost = used * price;
-    const amount = car.fuel === "electric" ? used : used / L_PER_GAL;
+    const amount = used / L_PER_GAL;
     return {
       car_id: car.id,
       people,
       km: round2(routeKm),
       amount: round2(amount),
-      unit: car.fuel === "electric" ? "kWh" : "gal",
       cost: round2(cost),
       perPerson: round2(cost / Math.max(1, people.length)),
-      co2lb: round2(used * (CO2_PER_LITRE[car.fuel] ?? CO2_PER_LITRE.gas) * 2.20462),
     };
   });
 }
@@ -116,14 +109,18 @@ export function fmtMinutes(min: number): string {
   return h ? `${h} h ${String(m % 60).padStart(2, "0")} min` : `${m} min`;
 }
 
+/** "07:30" as "7:30 AM". */
+export function fmtTime(hm: string): string {
+  const [h, m] = hm.split(":").map(Number);
+  if (!hm || !Number.isFinite(h)) return "";
+  return `${h % 12 || 12}:${String(m || 0).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
 /** All money is US dollars. */
 export function fmtMoney(n: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
 }
 
-/** Electric use is kept as kWh per 100 km; shown per 100 miles. */
-export const kwhKmToMi = (v: number) => Math.round(v * KM_PER_MI * 10) / 10;
-export const kwhMiToKm = (v: number) => Math.round((v / KM_PER_MI) * 100) / 100;
 export const perLToGal = (p: number) => Math.round(p * L_PER_GAL * 100) / 100;
 export const perGalToL = (p: number) => Math.round((p / L_PER_GAL) * 10000) / 10000;
 

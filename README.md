@@ -2,9 +2,10 @@
 
 Plan a road trip together, on your own server.
 
-- **Map & route**: stops on a map with real driving routes (OpenStreetMap + OSRM, no keys), drive time and distance for every leg. Drag to reorder, search for places or tap the map.
-- **Timeline**: optional day-by-day plan with times, plans like "leave at 7", and campsite check-ins.
-- **Cars**: everyone brings a car; each gets a name, emoji, color, driver and passengers, a gas estimate, and a spot on the scoreboard. Opt-in **live location** shows where the cars are (members only).
+- **Map & route**: stops on a map with real driving routes (OpenStreetMap + OSRM, no keys), drive time and distance for every leg. Stops sit in **day folders** you can close; drag stops, plans and ideas between them. Search for places or tap the map.
+- **Timeline**: optional day-by-day plan with times, drive and spare time in between, plans like "leave at 7", and campsite check-ins.
+- **Cars**: everyone brings a car; each gets a name, emoji, color, driver and passengers, a gas estimate, and a spot on the scoreboard (first to each stop, top speed, best MPG). **Fewest gas stops** plans fill-ups around the car with the shortest range. Opt-in **live location** shows where the cars are (members only). With Redline open the screen stays on; to share with the phone locked, connect the free OwnTracks app from the Cars page.
+- **Group radio**: share one Spotify Jam link with the whole convoy.
 - **Bookings & campsites**, **costs** split between people with "who owes whom", **checklists**, and an **ideas** board with votes.
 - **Live**: changes show up on everyone's screen within a second or two.
 - **Public plan**: anyone can view the map, stops, timeline and cars without an account. Costs, lists, ideas, bookings and locations are members only.
