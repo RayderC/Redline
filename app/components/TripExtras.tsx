@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { fmtMiles, fmtMinutes } from "@/lib/calc";
+import Life360Link from "./Life360Link";
 import { convoy, leaderboard, lineBetween, rangeChecks } from "@/lib/extras";
 import { featureOn } from "@/lib/types";
 import { useLoadedTrip } from "./TripContext";
@@ -58,7 +59,7 @@ export function ConvoyCard() {
   if (!list.length) return null;
   return (
     <div className="extra-card">
-      <h3 className="extra-title">🚗 Convoy</h3>
+      <h3 className="extra-title">🚗 Convoy <Life360Link /></h3>
       <ol className="convoy-list">
         {list.map((c, i) => {
           const car = cars.find(x => x.id === c.car_id)!;

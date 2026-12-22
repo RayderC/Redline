@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
 import { shareKey } from "@/app/components/LocationSharer";
+import Life360Link from "@/app/components/Life360Link";
 import TrackerSetup from "@/app/components/TrackerSetup";
 import { useLoadedTrip } from "@/app/components/TripContext";
 import { Empty, ErrorLine, Field, nameOf, noFill, PageHead, useMoney, useRun } from "@/app/components/ui";
@@ -253,7 +254,7 @@ function ShareLocation() {
             {serverOn && here ? "You're sharing from this device. Keep Redline open on the drive: the screen stays on while you're moving."
               : serverOn ? "You're sharing from OwnTracks or another device."
               : "Show the others where your car is on the map during the trip. Only people on the trip see it."}
-            {sharers > 0 && ` ${sharers} ${sharers === 1 ? "person is" : "people are"} sharing right now.`}
+            {sharers > 0 && ` ${sharers} ${sharers === 1 ? "person is" : "people are"} sharing right now.`} <Life360Link />
           </p>
         </div>
         <div className="flex gap-2" style={{ flexWrap: "wrap" }}>
