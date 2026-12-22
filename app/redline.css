@@ -122,9 +122,6 @@ body.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; 
 
 @media (min-width: 901px) { .push-nudge ~ .map-page { height: calc(100vh - 66px); } }
 
-.life360-link { white-space: nowrap; }
-.extra-title .life360-link { float: right; font-size: 12.5px; font-weight: 500; }
-
 /* OwnTracks setup */
 .track-status { padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-bright); background: var(--surface-2); font-size: 14px; }
 .track-status.on { border-color: var(--success); }
