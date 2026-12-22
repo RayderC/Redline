@@ -4,6 +4,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import db, { getSiteConfig, setSiteConfigKey } from "./db";
 import { getApiSession } from "./auth";
 import { recordSignIn } from "./signIns";
+import { siteOff } from "./features";
 import { joinCurrentTrip } from "./trips";
 import { accountForPass, amethystOrigin, checkedVia, isGoodSecret, noPassword, originFrom, verifyPass, type SsoAccount, type SsoAccounts, type SsoPass } from "./ssoCore";
 
@@ -53,6 +54,7 @@ const accounts: SsoAccounts = {
   byExt: ext => asAccount(db.prepare(`SELECT ${COLS} FROM users WHERE amethyst_id = ?`).get(ext) as Row | undefined),
   byName: name => asAccount(db.prepare(`SELECT ${COLS} FROM users WHERE LOWER(username) = ?`).get(name.toLowerCase()) as Row | undefined),
   create(name, role, roleAt) {
+    if (role !== "admin" && siteOff().includes("signup")) throw new Error("New accounts are turned off right now. Ask an admin to add you.");
     const username = name.trim().toLowerCase();
     if (username.length < 2 || username.length > 50 || /\s/.test(username)) throw new Error(`"${username}" won't work as a Redline username.`);
     try {

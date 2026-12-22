@@ -2,27 +2,27 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Fragment, Suspense, useEffect, useState } from "react";
 import Icon from "@/app/components/Icon";
 import LocationSharer from "@/app/components/LocationSharer";
 import PushNudge from "@/app/components/PushNudge";
 import { TripProvider, useTrip, type Me } from "@/app/components/TripContext";
 import { siteConfig } from "@/lib/siteConfig";
-import { featureOn } from "@/lib/types";
+import { featureOn, siteOn, type SiteFeature } from "@/lib/types";
 
-type NavItem = { href: string; label: string; icon: string; show?: "member" | "signedIn" | "admin" | "timeline" | "photos" };
+type NavItem = { href: string; label: string; icon: string; show?: "member" | "signedIn" | "admin" | "timeline" | "photos"; feature?: SiteFeature };
 
 const NAV: NavItem[] = [
   { href: "/", label: "Map & route", icon: "map" },
-  { href: "/timeline", label: "Timeline", icon: "calendar", show: "timeline" },
+  { href: "/timeline", label: "Timeline", icon: "calendar", show: "timeline", feature: "timeline" },
   { href: "/cars", label: "Cars", icon: "car" },
-  { href: "/bookings", label: "Bookings", icon: "tent", show: "member" },
-  { href: "/radio", label: "Group radio", icon: "music", show: "member" },
-  { href: "/costs", label: "Costs", icon: "money", show: "member" },
-  { href: "/lists", label: "Checklists", icon: "check", show: "member" },
-  { href: "/ideas", label: "Ideas", icon: "bulb", show: "member" },
-  { href: "/recap", label: "Photos & recap", icon: "image", show: "photos" },
-  { href: "/trips", label: "All trips", icon: "layers" },
+  { href: "/bookings", label: "Bookings", icon: "tent", show: "member", feature: "bookings" },
+  { href: "/radio", label: "Group radio", icon: "music", show: "member", feature: "radio" },
+  { href: "/costs", label: "Costs", icon: "money", show: "member", feature: "costs" },
+  { href: "/lists", label: "Checklists", icon: "check", show: "member", feature: "lists" },
+  { href: "/ideas", label: "Ideas", icon: "bulb", show: "member", feature: "ideas" },
+  { href: "/recap", label: "Photos & recap", icon: "image", show: "photos", feature: "photos" },
+  { href: "/trips", label: "All trips", icon: "layers", feature: "trips" },
   { href: "/settings", label: "Settings", icon: "settings", show: "signedIn" },
   { href: "/admin", label: "Admin", icon: "admin", show: "admin" },
 ];
@@ -64,7 +64,9 @@ function Frame({ children }: { children: React.ReactNode }) {
 
   const perms = state?.perms;
   const q = tripParam ? `?trip=${tripParam}` : "";
+  const isOff = (n: NavItem) => !!n.feature && !!state && !siteOn(state.trip, n.feature);
   const visible = (n: NavItem) => {
+    if (isOff(n)) return false;
     if (n.show === "member") return !!perms?.member;
     if (n.show === "signedIn") return !!me;
     if (n.show === "admin") return !!me?.isAdmin;
@@ -74,7 +76,14 @@ function Frame({ children }: { children: React.ReactNode }) {
   };
   const items = NAV.filter(visible);
   const tabs = items.filter(n => ["/", "/timeline", "/cars", "/recap"].includes(n.href)).slice(0, 4);
-  const href = (h: string) => (["/trips", "/settings", "/admin"].includes(h) ? h : `${h}${q}`);
+  // The trip you opened stays open while you move around, until you swap back.
+  const href = (h: string) => `${h}${q}`;
+  const here = NAV.find(n => isActive(path, n.href));
+  const canJoin = !!state && siteOn(state.trip, "signup");
+
+  // The menu shrinks to its icons on big screens; each device remembers.
+  const [mini, setMini] = useState(() => { try { return localStorage.getItem("redline-side") === "mini"; } catch { return false; } });
+  const flipMini = () => { try { localStorage.setItem("redline-side", mini ? "" : "mini"); } catch { /* private mode */ } setMini(!mini); };
 
   const [offline, setOffline] = useState(false);
   useEffect(() => {
@@ -92,19 +101,21 @@ function Frame({ children }: { children: React.ReactNode }) {
   }
 
   const navItem = (n: NavItem) => (
-    <Link key={n.href} href={href(n.href)} className={`sidebar-item ${isActive(path, n.href) ? "active" : ""}`}>
+    <Link key={n.href} href={href(n.href)} className={`sidebar-item ${isActive(path, n.href) ? "active" : ""}`} title={mini ? n.label : undefined}>
       <Icon name={n.icon} />
-      {n.label}
+      <span className="side-label">{n.label}</span>
+      {n.feature && (state?.trip.site_hidden ?? "").split(",").includes(n.feature) && <span className="side-off" title="Turned off in Admin: only admins see this">off</span>}
     </Link>
   );
 
   return (
-    <div className="dashboard-root app-shell">
+    <div className={`dashboard-root app-shell${mini ? " side-mini" : ""}`}>
       {open && <div className="dash-backdrop" onClick={() => setOpen(false)} />}
 
       <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
         <div className="sidebar-logo-wrap">
           <Link href="/" className="sidebar-logo">{siteConfig.name}</Link>
+          <button className="side-toggle" onClick={flipMini} aria-expanded={!mini} aria-label={mini ? "Open the menu" : "Shrink the menu"} title={mini ? "Open the menu" : "Shrink the menu"}><Icon name="chevron" size={16} /></button>
           <button className="sidebar-close" onClick={() => setOpen(false)} aria-label="Close">✕</button>
         </div>
         {state && <div className="sidebar-trip"><span className="sidebar-trip-label">{state.trip.status === "current" ? "Current trip" : "Past trip"}</span>{state.trip.name}</div>}
@@ -113,11 +124,11 @@ function Frame({ children }: { children: React.ReactNode }) {
           {me ? (
             <>
               <div className="sidebar-user">{state?.me?.name ?? me.username}{perms?.planner ? <span className="sidebar-tag">planner</span> : null}</div>
-              <button className="sidebar-item" onClick={logout}><Icon name="logout" />Sign out</button>
+              <button className="sidebar-item" onClick={logout} title={mini ? "Sign out" : undefined}><Icon name="logout" /><span className="side-label">Sign out</span></button>
             </>
           ) : (
-            <div className="flex gap-2" style={{ flexDirection: "column" }}>
-              <Link className="btn btn-primary btn-sm" href="/signup">Join the trip</Link>
+            <div className="flex gap-2 side-join" style={{ flexDirection: "column" }}>
+              {canJoin && <Link className="btn btn-primary btn-sm" href="/signup">Join the trip</Link>}
               <Link className="btn btn-secondary btn-sm" href="/login">Sign in</Link>
             </div>
           )}
@@ -126,12 +137,14 @@ function Frame({ children }: { children: React.ReactNode }) {
 
       <main className="dashboard-main has-tabbar">
         {offline && <div className="offline-bar">📵 No connection. You&apos;re seeing the plan saved on this device; changes will need signal.</div>}
-        {state && me && perms?.member && state.trip.status === "current" && <PushNudge />}
-        {!me && <div className="guest-bar">You&apos;re looking at the plan. <Link href="/signup">Make an account</Link> to join in, or <Link href="/login">sign in</Link>.</div>}
+        {state && me && perms?.member && state.trip.status === "current" && siteOn(state.trip, "notify") && <PushNudge />}
+        {!me && <div className="guest-bar">You&apos;re looking at the plan. {canJoin ? <><Link href="/signup">Make an account</Link> to join in, or <Link href="/login">sign in</Link>.</> : <Link href="/login">Sign in</Link>}</div>}
         {tripParam && state && state.trip.status !== "current" && <div className="guest-bar">You&apos;re looking at a past trip. <Link href="/">Back to the current trip</Link></div>}
         {error && !state ? <div className="empty-state"><p className="empty-title">{error}</p><p className="empty-desc"><Link href="/" className="text-link">Go to the current trip</Link></p></div>
           : !state ? <div className="loading">Loading the trip…</div>
-          : children}
+          : here && isOff(here) ? <div className="empty-state"><p className="empty-title">{here.label} is turned off right now</p><p className="empty-desc"><Link href="/" className="text-link">Back to the map</Link></p></div>
+          // A fresh page for each trip, so nothing from one is left on screen for another.
+          : <Fragment key={state.trip.id}>{children}</Fragment>}
       </main>
       {state && me && <LocationSharer />}
 

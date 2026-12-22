@@ -5,7 +5,8 @@ import { checkCsrf } from "../../../lib/csrf";
 import { bump } from "../../../lib/live";
 import { isJpeg, photoPath, removePhotoFiles, savePhoto } from "../../../lib/photos";
 import { checkRateLimit } from "../../../lib/rateLimit";
-import { permsFor } from "../../../lib/trips";
+import { hiddenFrom } from "../../../lib/features";
+import { canView, permsFor } from "../../../lib/trips";
 import { one, tripFrom, viewerOf } from "../../../lib/tripApi";
 import { featureOn } from "../../../lib/types";
 
@@ -18,11 +19,12 @@ export const config = { api: { bodyParser: { sizeLimit: "8mb" } } };
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const viewer = await viewerOf(req, res);
+  const site_off = hiddenFrom(viewer).join(",");
 
   if (req.method === "GET") {
     const row = db.prepare("SELECT p.file, p.trip_id FROM photos p WHERE p.id = ?").get(Number(one(req.query.photo))) as { file: string; trip_id: number } | undefined;
     const trip = row ? tripFrom(row.trip_id) : undefined;
-    if (!row || !trip || !featureOn(trip, "photos") || !(permsFor(viewer, trip).member || trip.is_public)) return res.status(404).end();
+    if (!row || !trip || !featureOn({ ...trip, site_off }, "photos") || !canView(viewer, trip)) return res.status(404).end();
     const p = photoPath(row.file, one(req.query.small) === "1");
     if (!p || !fs.existsSync(p)) return res.status(404).end();
     res.setHeader("Content-Type", "image/jpeg");
@@ -39,7 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const trip = tripFrom(body.tripId);
   if (!trip) return res.status(404).json({ message: "There's no trip here." });
   if (!permsFor(viewer, trip).member) return res.status(403).json({ message: "Only people on the trip can add photos." });
-  if (!featureOn(trip, "photos")) return res.status(403).json({ message: "Photos are turned off for this trip." });
+  if (!featureOn({ ...trip, site_off }, "photos") || !canView(viewer, trip)) return res.status(403).json({ message: "Photos are turned off for this trip." });
 
   const stopId = body.stop_id == null || body.stop_id === "" ? null : Number(body.stop_id);
   if (stopId != null && !db.prepare("SELECT 1 FROM stops WHERE id = ? AND trip_id = ?").get(stopId, trip.id)) return res.status(400).json({ message: "That stop isn't on this trip." });

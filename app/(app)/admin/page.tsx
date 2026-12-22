@@ -5,6 +5,7 @@ import { AdminsOnly } from "@/app/components/AdminsOnly";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
 import { BackupsCard, MapboxSetup, SsoSetup, UpdateNotice } from "@/app/components/OpsCards";
+import SiteFeatures from "@/app/components/SiteFeatures";
 import { useTrip } from "@/app/components/TripContext";
 import { ErrorLine, Field, fmtRange, noFill, PageHead } from "@/app/components/ui";
 
@@ -51,6 +52,8 @@ export default function AdminPage() {
       <PageHead title="Admin" sub="People, trips and the server" />
       <UpdateNotice />
       <ErrorLine err={err} />
+
+      <SiteFeatures onChange={reloadTrip} />
 
       <div className="card admin-card">
         <div className="flex items-center gap-2" style={{ justifyContent: "space-between", flexWrap: "wrap", marginBottom: 10 }}>

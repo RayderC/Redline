@@ -2,12 +2,14 @@
 // Planners change the plan. Members change their own things: costs they paid, lists. Anyone can edit an idea.
 // Someone else's car is for admins only.
 import db from "./db";
+import { CAR_ICONS, carIcon } from "./carIcons";
+import { hiddenFrom } from "./features";
 import { bump } from "./live";
 import { kmBetween } from "./calc";
 import { firstTime, notifyTrip, notifyTripReport, planChanged } from "./push";
 import { membership, permsFor, type Viewer } from "./trips";
 import { removePhotoFiles } from "./photos";
-import { BOOKING_KINDS, BOOKING_STATUS, COST_CATEGORIES, FEATURES, STOP_KINDS, type Trip } from "./types";
+import { BOOKING_KINDS, BOOKING_STATUS, COST_CATEGORIES, FEATURES, SITE_FEATURES, STOP_KINDS, type SiteFeature, type Trip } from "./types";
 
 export class ActionError extends Error {
   status: number;
@@ -77,6 +79,7 @@ const color = (v: unknown): string => {
   if (!/^#[0-9a-f]{6}$/i.test(s)) throw new ActionError("Pick a color.");
   return s.toLowerCase();
 };
+const icon = (v: unknown) => oneOf(v, CAR_ICONS, "The car's picture", "sedan");
 const lat = (v: unknown) => num(v, "Latitude", -90, 90);
 const lng = (v: unknown) => num(v, "Longitude", -180, 180);
 const bool = (v: unknown) => v === true || v === 1 || v === "1" || v === "true";
@@ -99,6 +102,19 @@ function own<T extends { trip_id: number }>(table: string, id: unknown, tripId: 
 const memberIds = (tripId: number) =>
   new Set((db.prepare("SELECT user_id FROM trip_members WHERE trip_id = ?").all(tripId) as { user_id: number }[]).map(r => r.user_id));
 
+/** Which switch in Admin each kind of change belongs to. */
+const SWITCH: Record<string, SiteFeature> = {
+  cost: "costs", list: "lists", item: "lists", idea: "ideas", booking: "bookings", event: "timeline", jam: "radio", photo: "photos", location: "location",
+};
+/** Refuses changes to a part of Redline that's turned off for this person. Turning your own location off always works. */
+function checkSwitch(trip: Trip, viewer: Viewer, action: string, body: Body) {
+  const off = hiddenFrom(viewer);
+  if (!off.length || (action === "location.share" && !bool(body.on))) return;
+  const need = action === "trip.announce" ? (off.includes("notify") ? "notify" : "notify_trip") : SWITCH[action.split(".")[0]];
+  const id = need && off.includes(need) ? need : trip.status !== "current" && off.includes("trips") ? "trips" : null;
+  if (id) throw new ActionError(`${SITE_FEATURES.find(f => f.id === id)!.label}: an admin has this turned off right now.`, 403);
+}
+
 /**
  * Runs one change. Returns the new row's id when something was added. Throws ActionError with a
  * message meant for the person, and status 403 when they aren't allowed.
@@ -106,6 +122,7 @@ const memberIds = (tripId: number) =>
 export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body): { id?: number; announce?: string } {
   const p = permsFor(viewer, trip);
   if (!p.member) throw new ActionError("You're not on this trip.", 403);
+  checkSwitch(trip, viewer, action, body);
   const me = viewer.id;
   const T = trip.id;
   const planner = () => { if (!p.planner) throw new ActionError("Only the trip's planners can change that.", 403); };
@@ -113,8 +130,8 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
     if (!p.planner && row.created_by !== me && !also.includes(me)) throw new ActionError("You can only change things you added.", 403);
   };
   // Someone else's car: admins only, not planners.
-  const myCar = (row: { created_by: number | null; driver_id: number | null }) => {
-    if (!p.admin && row.created_by !== me && row.driver_id !== me) throw new ActionError("Only an admin can change someone else's car.", 403);
+  const myCar = (row: { owner_id: number | null; driver_id?: number | null }) => {
+    if (!p.admin && row.owner_id !== me && row.driver_id !== me) throw new ActionError("Only an admin can change someone else's car.", 403);
   };
   const touch = () => db.prepare("UPDATE trips SET updated_at = datetime('now') WHERE id = ?").run(T);
 
@@ -253,40 +270,47 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
 
       // ---------- cars ----------
       case "car.add": {
-        const info = db.prepare("INSERT INTO cars (trip_id, name, model, emoji, color, fuel, economy, seats, tank, driver_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(T, str(body.name, 60, "The car's name", true), str(body.model, 100, "Make and model"), str(body.emoji || "🚗", 16, "Emoji"),
-            color(body.color ?? "#a855f7"), oneOf(body.fuel, [{ id: "gas" }, { id: "diesel" }] as const, "Fuel", "gas"),
-            num(body.economy ?? 9, "Fuel use", 0.5, 80), int(body.seats ?? 5, "Seats"), num(body.tank ?? 0, "Tank size", 0, 500), me, me);
+        // An admin can add a friend's car for them.
+        const owner = optId(body.owner_id) ?? me;
+        if (owner !== me && !p.admin) throw new ActionError("Only an admin can add someone else's car.", 403);
+        if (owner !== me && !memberIds(T).has(owner)) throw new ActionError("The owner has to be on the trip.");
+        const pic = icon(body.icon);
+        const info = db.prepare("INSERT INTO cars (trip_id, name, model, icon, emoji, color, rims, fuel, economy, seats, tank, owner_id, driver_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(T, str(body.name, 60, "The car's name", true), str(body.model, 100, "Make and model"), pic, carIcon(pic).emoji,
+            color(body.color ?? "#a855f7"), color(body.rims ?? "#c7ccd6"), oneOf(body.fuel, [{ id: "gas" }, { id: "diesel" }] as const, "Fuel", "gas"),
+            num(body.economy ?? 9, "Fuel use", 0.5, 80), int(body.seats ?? 5, "Seats"), num(body.tank ?? 0, "Tank size", 0, 500), owner, owner, me);
         const id = Number(info.lastInsertRowid);
-        // Making a car puts you in it, as its driver.
-        db.prepare("UPDATE trip_members SET car_id = ? WHERE trip_id = ? AND user_id = ?").run(id, T, me);
+        // A new car has its owner in it, as the driver.
+        db.prepare("UPDATE trip_members SET car_id = ? WHERE trip_id = ? AND user_id = ?").run(id, T, owner);
         return { id };
       }
       case "car.update": {
-        const row = own<{ trip_id: number; created_by: number | null; driver_id: number | null }>("cars", body.id, T, "car");
+        const row = own<{ trip_id: number; owner_id: number | null; driver_id: number | null }>("cars", body.id, T, "car");
         // A car without a driver: someone riding in it can take the wheel.
         const takingWheel = row.driver_id == null && Number(body.driver_id) === me && membership(T, me)?.car_id === row.id
           && Object.keys(body).every(k => ["id", "driver_id", "tripId", "action"].includes(k));
         if (!takingWheel) myCar(row);
+        if ("owner_id" in body && optId(body.owner_id) !== row.owner_id && !p.admin && row.owner_id !== me) throw new ActionError("Only the car's owner or an admin can change whose it is.", 403);
         const members = memberIds(T);
         const [cols, vals] = pick(body, {
           name: v => str(v, 60, "The car's name", true),
           model: v => str(v, 100, "Make and model"),
-          emoji: v => str(v || "🚗", 16, "Emoji"),
-          color,
+          icon, color, rims: color,
           fuel: v => oneOf(v, [{ id: "gas" }, { id: "diesel" }] as const, "Fuel"),
           economy: v => num(v, "Fuel use", 0.5, 80),
           tank: v => num(v ?? 0, "Tank size", 0, 500),
           seats: v => { const n = int(v, "Seats"); if (n < 1 || n > 60) throw new ActionError("Seats doesn't look right."); return n; },
+          owner_id: v => { const id = optId(v); if (id != null && !members.has(id)) throw new ActionError("The owner has to be on the trip."); return id; },
           driver_id: v => { const id = optId(v); if (id != null && !members.has(id)) throw new ActionError("The driver has to be on the trip."); return id; },
         });
+        if ("icon" in body) { cols.push("emoji = ?"); vals.push(carIcon(icon(body.icon)).emoji); }
         if (cols.length) db.prepare(`UPDATE cars SET ${cols.join(", ")} WHERE id = ?`).run(...vals, row.id);
         if ("driver_id" in body && body.driver_id != null) db.prepare("UPDATE trip_members SET car_id = ? WHERE trip_id = ? AND user_id = ?").run(row.id, T, int(body.driver_id, "id"));
         return {};
       }
       case "car.delete": {
-        const row = own<{ trip_id: number; created_by: number | null; driver_id: number | null }>("cars", body.id, T, "car");
-        myCar(row);
+        const row = own<{ trip_id: number; owner_id: number | null }>("cars", body.id, T, "car");
+        myCar({ owner_id: row.owner_id });   // not just the driver
         db.prepare("DELETE FROM cars WHERE id = ?").run(row.id);
         return {};
       }
@@ -678,7 +702,8 @@ function notices(trip: Trip, viewer: Viewer, action: string, body: Body, out: Re
     case "booking.delete": what = `removed the booking ${before ?? ""}`.trim(); break;
     case "trip.update": what = "changed the trip details"; break;
   }
-  if (what) planChanged(trip.id, trip.name, me, whoIs(me), what);
+  // Tidying up an old trip doesn't buzz anyone.
+  if (what && trip.status === "current") planChanged(trip.id, trip.name, me, whoIs(me), what);
 }
 
 /** "The Beast reached Mew Lake": once per car (or person) per stop, when they come within half a km of it. */

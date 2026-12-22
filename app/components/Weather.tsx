@@ -19,9 +19,9 @@ function emoji(code: number): string {
 }
 
 /** The forecast for each stop that has a day in the next couple of weeks. */
-export function useWeather(tripId: number, stops: Stop[]): Record<number, DayWeather> {
+export function useWeather(tripId: number, stops: Stop[], on = true): Record<number, DayWeather> {
   const [w, setW] = useState<Record<number, DayWeather>>({});
-  const key = stops.filter(s => s.day).map(s => `${s.id}:${s.day}:${s.lat.toFixed(2)}:${s.lng.toFixed(2)}`).join("|");
+  const key = !on ? "" : stops.filter(s => s.day).map(s => `${s.id}:${s.day}:${s.lat.toFixed(2)}:${s.lng.toFixed(2)}`).join("|");
   useEffect(() => {
     if (!key) return;
     let gone = false;

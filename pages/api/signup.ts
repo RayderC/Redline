@@ -6,6 +6,7 @@ import { checkCsrf } from "../../lib/csrf";
 import { clientIp } from "../../lib/clientIp";
 import { checkRateLimit } from "../../lib/rateLimit";
 import { recordSignIn } from "../../lib/signIns";
+import { siteOff } from "../../lib/features";
 import { joinCurrentTrip } from "../../lib/trips";
 
 export const config = { api: { bodyParser: { sizeLimit: "16kb" } } };
@@ -13,10 +14,11 @@ export const config = { api: { bodyParser: { sizeLimit: "16kb" } } };
 // GET: { open } for the sign-in page. POST { username, name, password }: anyone can make an account, which
 // joins the current trip as a member and signs in. Admins can switch accounts off or delete them.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method === "GET") return res.json({ open: userCount() > 0 });
+  if (req.method === "GET") return res.json({ open: userCount() > 0 && !siteOff().includes("signup") });
   if (req.method !== "POST") return res.status(405).end();
   if (!checkCsrf(req)) return res.status(403).json({ message: "Forbidden" });
   if (userCount() === 0) return res.status(400).json({ message: "Set up the admin account first." });
+  if (siteOff().includes("signup")) return res.status(403).json({ message: "New accounts are turned off right now. Ask an admin to add you." });
 
   const { username, name, password, website } = req.body ?? {};
   // A field people never see: bots fill it in.

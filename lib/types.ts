@@ -54,6 +54,10 @@ export interface Trip {
   calendar_token?: string;
   /** Extras turned off for this trip, comma separated: range, convoy, photos, board. */
   features_off?: string;
+  /** What an admin turned off for the whole site, as far as this person is concerned: admins still see everything. */
+  site_off?: string;
+  /** Admins only: what the others can't see right now. */
+  site_hidden?: string;
   /** The Spotify Jam everyone's listening to. Only people on the trip get it. */
   jam_url?: string; jam_by?: number | null; jam_at?: string | null;
 }
@@ -66,7 +70,36 @@ export const FEATURES = [
   { id: "board", label: "Car leaderboard", hint: "Who got to each stop first, top speed, best MPG and more." },
 ] as const;
 export type Feature = (typeof FEATURES)[number]["id"];
-export const featureOn = (trip: Pick<Trip, "features_off">, f: Feature) => !(trip.features_off ?? "").split(",").includes(f);
+
+/** What an admin can turn off for everyone else, in Admin. What people added is kept. */
+export const SITE_FEATURES = [
+  { id: "timeline", group: "Pages", label: "Timeline", hint: "The day-by-day page and its plans." },
+  { id: "bookings", group: "Pages", label: "Bookings", hint: "Campsites, hotels and tickets." },
+  { id: "radio", group: "Pages", label: "Group radio", hint: "The shared Spotify Jam." },
+  { id: "costs", group: "Pages", label: "Costs", hint: "Who paid what, and settling up." },
+  { id: "lists", group: "Pages", label: "Checklists", hint: "Shared and personal lists." },
+  { id: "ideas", group: "Pages", label: "Ideas", hint: "Suggestions and votes." },
+  { id: "photos", group: "Pages", label: "Photos & recap", hint: "Photos at each stop, and the recap page." },
+  { id: "trips", group: "Pages", label: "All trips", hint: "Past trips. Off: only the current trip can be opened." },
+  { id: "board", group: "Map and cars", label: "Leaderboard & scoreboard", hint: "First to each stop, top speed, cheapest car." },
+  { id: "convoy", group: "Map and cars", label: "Convoy", hint: "How far apart the cars are." },
+  { id: "range", group: "Map and cars", label: "Gas range", hint: "Stretches too long for a tank." },
+  { id: "gasplan", group: "Map and cars", label: "Fewest gas stops", hint: "Where to fill up." },
+  { id: "location", group: "Map and cars", label: "Live location", hint: "Sharing, OwnTracks and the cars on the map." },
+  { id: "weather", group: "Map and cars", label: "Weather", hint: "The forecast on each stop." },
+  { id: "notify", group: "Notifications", label: "All notifications", hint: "The main switch for the three below." },
+  { id: "notify_plan", group: "Notifications", label: "Plan changes", hint: "Someone changed the route or timeline." },
+  { id: "notify_reminders", group: "Notifications", label: "Reminders", hint: "Before the trip, each morning, and bookings to do." },
+  { id: "notify_trip", group: "Notifications", label: "Trip messages", hint: "Message everyone, arrivals and the group radio." },
+  { id: "signup", group: "Accounts", label: "New sign-ups", hint: "Off: only an admin can make accounts." },
+] as const;
+export type SiteFeature = (typeof SITE_FEATURES)[number]["id"];
+const has = (list: string | undefined, f: string) => (list ?? "").split(",").includes(f);
+/** Not turned off for the whole site (for this person). */
+export const siteOn = (trip: Pick<Trip, "site_off">, f: SiteFeature) => !has(trip.site_off, f);
+/** Not turned off for this trip by its planners. */
+export const tripFeatureOn = (trip: Pick<Trip, "features_off">, f: Feature) => !has(trip.features_off, f);
+export const featureOn = (trip: Pick<Trip, "features_off" | "site_off">, f: Feature) => tripFeatureOn(trip, f) && siteOn(trip, f);
 
 export interface Member {
   user_id: number; name: string; username?: string; role: Role; car_id: number | null; sharing_location?: number;
@@ -80,10 +113,13 @@ export interface Stop {
 export interface EventItem { id: number; day: string; time: string; title: string; notes: string; stop_id: number | null }
 
 export interface Car {
-  id: number; name: string; model: string; emoji: string; color: string; fuel: Fuel; economy: number; seats: number;
+  id: number; name: string; model: string; color: string;
+  /** Which drawing (lib/carIcons), and its wheel color. The emoji stands in for it in notifications. */
+  icon: string; rims: string; emoji: string; fuel: Fuel; economy: number; seats: number;
   /** Litres. 0: not set. */
   tank: number;
-  driver_id: number | null; created_by: number | null;
+  /** Whose car it is, and who's driving it: not always the same person. */
+  owner_id: number | null; driver_id: number | null; created_by: number | null;
   /** Fastest seen by live location, metres per second. 0: none yet. Members only. */
   top_speed?: number;
 }
@@ -122,7 +158,7 @@ export interface Route {
 }
 
 /** Who a message got to, and why it didn't get to the others. */
-export interface Report { reached: string[]; missed: { name: string; why: "off" | "muted" | "failed" }[] }
+export interface Report { reached: string[]; missed: { name: string; why: "off" | "muted" | "failed" | "site" }[] }
 
 /** What this person may do on this trip. */
 export interface Perms {
@@ -153,4 +189,4 @@ export interface TripState {
   photos: Photo[];
 }
 
-export interface TripSummary { id: number; name: string; start_date: string | null; end_date: string | null; status: string; is_public: number; stops: number }
+export interface TripSummary { id: number; name: string; start_date: string | null; end_date: string | null; status: string; is_public: number; stops: number; can_edit?: boolean }

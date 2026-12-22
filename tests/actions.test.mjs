@@ -259,3 +259,73 @@ test("OwnTracks: a secret link per person, only while sharing, in the order posi
   assert.ok(!JSON.stringify(trips.loadTrip(T, admin)).includes(key2), "links aren't in what others load");
 });
 const sam2 = () => ({ id: db.prepare("SELECT id FROM users WHERE username = 'friend'").get().id });
+
+test("cars: an owner apart from the driver, a drawing and any color", async () => {
+  const car = run(joe, "car.add", { name: "Joe's Charger", icon: "charger", color: "#123ABC", rims: "#d4a24c" }).id;
+  const row = () => db.prepare("SELECT * FROM cars WHERE id = ?").get(car);
+  assert.deepEqual([row().icon, row().color, row().rims, row().owner_id, row().driver_id], ["charger", "#123abc", "#d4a24c", joe.id, joe.id]);
+  assert.throws(() => run(joe, "car.update", { id: car, icon: "<svg>" }), /choices/);
+  assert.throws(() => run(joe, "car.update", { id: car, rims: "red" }), /color/);
+  // Someone else drives: it's still Joe's. The driver can fix details, but not take it or remove it.
+  run(joe, "car.update", { id: car, driver_id: friend.id });
+  assert.equal(row().owner_id, joe.id);
+  run(friend, "car.update", { id: car, model: "2020 R/T", owner_id: joe.id });
+  refused(() => run(friend, "car.update", { id: car, owner_id: friend.id }));
+  refused(() => run(friend, "car.delete", { id: car }));
+  // Only an admin adds a car for someone else. It's theirs, and they're in it.
+  refused(() => run(friend, "car.add", { name: "Joe's M3", owner_id: joe.id }));
+  const m3 = run(admin, "car.add", { name: "Joe's M3", icon: "m3", owner_id: joe.id }).id;
+  assert.equal(db.prepare("SELECT owner_id FROM cars WHERE id = ?").get(m3).owner_id, joe.id);
+  assert.equal(trips.membership(T.id, joe.id).car_id, m3);
+  run(joe, "car.update", { id: car, owner_id: friend.id });
+  refused(() => run(joe, "car.update", { id: car, name: "Still mine" }));
+  const { CAR_ICONS, carSvg } = await import("../lib/carIcons.ts");
+  assert.equal(new Set(CAR_ICONS.map(c => c.id)).size, CAR_ICONS.length);
+  for (const c of CAR_ICONS) assert.doesNotMatch(carSvg({ icon: c.id, color: '"><script>', rims: "x" }), /script|undefined|NaN|@c/);
+});
+
+test("site switches: hidden and refused for everyone but admins, and back with nothing lost", async () => {
+  const { setSiteOff, siteOff } = await import("../lib/features.ts");
+  const { SITE_FEATURES } = await import("../lib/types.ts");
+  const see = who => trips.loadTrip(trips.tripById(T.id), who);
+  run(joe, "cost.add", { title: "Ice", amount: 4 });
+  const before = see(joe);
+  assert.ok(before.costs.length && before.ideas.length && before.lists.length);
+  setSiteOff(["costs", "ideas", "lists", "bookings", "timeline", "board", "location", "photos", "radio", "trips", "nonsense"]);
+  assert.ok(!siteOff().includes("nonsense"));
+  const now = see(joe);
+  for (const k of ["costs", "ideas", "lists", "bookings", "events", "arrivals", "locations", "photos"]) assert.equal(now[k].length, 0, k);
+  assert.equal(now.trip.jam_url, undefined);
+  assert.equal(now.trip.site_hidden, undefined);
+  assert.equal(see(admin).costs.length, before.costs.length);
+  assert.equal(see(admin).trip.site_off, "");
+  refused(() => run(joe, "cost.add", { title: "Ice", amount: 4 }));
+  refused(() => run(friend, "event.add", { day: "2026-08-01", title: "x" }));
+  refused(() => run(joe, "location.share", { on: true }));
+  run(joe, "location.share", { on: false });   // turning your own off always works
+  run(admin, "cost.add", { title: "Admin's", amount: 1 });
+  // Past trips: closed to others, open to admins.
+  const old = trips.tripById(Number(db.prepare("INSERT INTO trips (name, status, is_public) VALUES ('Old one', 'past', 1)").run().lastInsertRowid));
+  assert.equal(trips.canView(joe, old), false);
+  assert.equal(trips.canView(admin, old), true);
+  assert.deepEqual(trips.listTrips(joe).map(t => t.id), [T.id]);
+  setSiteOff([]);
+  assert.equal(trips.canView(joe, old), true);
+  assert.equal(see(joe).costs.length, before.costs.length + 1);
+  // A planner saving the trip's own extras doesn't pick up the site's switches.
+  assert.equal(new Set(SITE_FEATURES.map(f => f.id)).size, SITE_FEATURES.length);
+  assert.equal(trips.tripById(T.id).site_off, undefined);
+});
+
+test("notifications turned off reach admins only, and the sender is told why", async () => {
+  const { setSiteOff } = await import("../lib/features.ts");
+  const { notifyTripReport } = await import("../lib/push.ts");
+  setSiteOff(["notify"]);
+  refused(() => run(friend, "trip.announce", { text: "hi" }));
+  const r = await notifyTripReport(T.id, "trip", { title: "x", body: "y" }, admin.id);
+  assert.ok(r.missed.length && r.missed.every(m => m.why === "site"));
+  setSiteOff(["notify_plan"]);
+  const r2 = await notifyTripReport(T.id, "trip", { title: "x", body: "y" }, admin.id);
+  assert.ok(r2.missed.every(m => m.why !== "site"));
+  setSiteOff([]);
+});

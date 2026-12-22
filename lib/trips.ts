@@ -1,9 +1,10 @@
 // Trips, who's on them, and what each person may see and do.
 import crypto from "crypto";
 import db from "./db";
+import { hiddenFrom, siteOff } from "./features";
 import { versionOf } from "./live";
 import type { Arrival, Booking, Car, Cost, EventItem, Idea, List, ListItem, LiveLocation, Member, Perms, Photo, Role, Stop, Trip, TripState, TripSummary } from "./types";
-import { featureOn } from "./types";
+import { featureOn, siteOn } from "./types";
 
 export interface Viewer { id: number; isAdmin?: boolean }
 
@@ -48,6 +49,8 @@ export function permsFor(viewer: Viewer | null | undefined, trip: Trip): Perms {
 
 /** Whether this person may look at the trip at all. Public trips are open to everyone. */
 export function canView(viewer: Viewer | null | undefined, trip: Trip): boolean {
+  // "All trips" turned off: only the current one opens, except for admins.
+  if (trip.status !== "current" && hiddenFrom(viewer).includes("trips")) return false;
   if (trip.is_public && trip.status !== "draft") return true;
   return permsFor(viewer, trip).member;
 }
@@ -58,6 +61,8 @@ const nameOf = (r: { display_name: string; username: string }) => r.display_name
 export function loadTrip(trip: Trip, viewer: Viewer | null | undefined): TripState {
   const perms = permsFor(viewer, trip);
   const id = trip.id;
+  trip = { ...trip, site_off: hiddenFrom(viewer).join(",") };
+  if (perms.admin) trip.site_hidden = siteOff().join(",");
 
   const memberRows = db.prepare(`
     SELECT m.user_id, m.role, m.car_id, m.sharing_location, u.username, u.display_name
@@ -69,11 +74,11 @@ export function loadTrip(trip: Trip, viewer: Viewer | null | undefined): TripSta
     : { user_id: r.user_id, name: nameOf(r), role: r.role, car_id: r.car_id });
 
   const stops = db.prepare("SELECT id, position, name, kind, lat, lng, address, day, arrive_time, depart_time, nights, notes, url FROM stops WHERE trip_id = ? ORDER BY position, id").all(id) as Stop[];
-  const events = trip.timeline_on || perms.planner
+  const events = siteOn(trip, "timeline") && (trip.timeline_on || perms.planner)
     ? db.prepare("SELECT id, day, time, title, notes, stop_id FROM events WHERE trip_id = ? ORDER BY day, time, id").all(id) as EventItem[]
     : [];
-  const cars = db.prepare("SELECT id, name, model, emoji, color, fuel, economy, seats, tank, driver_id, created_by, top_speed FROM cars WHERE trip_id = ? ORDER BY id").all(id) as Car[];
-  if (!perms.member) cars.forEach(c => { delete c.top_speed; });
+  const cars = db.prepare("SELECT id, name, model, emoji, icon, color, rims, fuel, economy, seats, tank, owner_id, driver_id, created_by, top_speed FROM cars WHERE trip_id = ? ORDER BY id").all(id) as Car[];
+  if (!perms.member || !featureOn(trip, "board")) cars.forEach(c => { delete c.top_speed; });
 
   const me = viewer ? db.prepare("SELECT id, username, display_name FROM users WHERE id = ?").get(viewer.id) as { id: number; username: string; display_name: string } | undefined : undefined;
 
@@ -83,8 +88,10 @@ export function loadTrip(trip: Trip, viewer: Viewer | null | undefined): TripSta
   else if (!trip.calendar_token) {
     const token = crypto.randomBytes(18).toString("base64url");
     db.prepare("UPDATE trips SET calendar_token = ? WHERE id = ? AND calendar_token = ''").run(token, id);
-    shown = { ...trip, calendar_token: (db.prepare("SELECT calendar_token FROM trips WHERE id = ?").get(id) as { calendar_token: string }).calendar_token };
+    shown = { ...shown, calendar_token: (db.prepare("SELECT calendar_token FROM trips WHERE id = ?").get(id) as { calendar_token: string }).calendar_token };
   }
+
+  if (!siteOn(trip, "radio")) { delete shown.jam_url; delete shown.jam_by; delete shown.jam_at; }
 
   const state: TripState = {
     trip: shown, version: versionOf(id), perms,
@@ -96,26 +103,32 @@ export function loadTrip(trip: Trip, viewer: Viewer | null | undefined): TripSta
     state.photos = db.prepare("SELECT id, stop_id, user_id, caption, width, height, created_at FROM photos WHERE trip_id = ? ORDER BY created_at, id").all(id) as Photo[];
   }
   if (!perms.member) return state;
-  state.arrivals = db.prepare("SELECT stop_id, car_id, at FROM stop_arrivals WHERE trip_id = ? ORDER BY at").all(id) as Arrival[];
+  if (featureOn(trip, "board")) state.arrivals = db.prepare("SELECT stop_id, car_id, at FROM stop_arrivals WHERE trip_id = ? ORDER BY at").all(id) as Arrival[];
 
-  const shares = db.prepare("SELECT cs.cost_id, cs.user_id FROM cost_shares cs JOIN costs c ON c.id = cs.cost_id WHERE c.trip_id = ?").all(id) as { cost_id: number; user_id: number }[];
-  state.costs = (db.prepare("SELECT id, title, amount, category, paid_by, day, stop_id, created_by FROM costs WHERE trip_id = ? ORDER BY COALESCE(day, created_at) DESC, id DESC").all(id) as Omit<Cost, "shares">[])
-    .map(c => ({ ...c, shares: shares.filter(s => s.cost_id === c.id).map(s => s.user_id) }));
+  if (siteOn(trip, "costs")) {
+    const shares = db.prepare("SELECT cs.cost_id, cs.user_id FROM cost_shares cs JOIN costs c ON c.id = cs.cost_id WHERE c.trip_id = ?").all(id) as { cost_id: number; user_id: number }[];
+    state.costs = (db.prepare("SELECT id, title, amount, category, paid_by, day, stop_id, created_by FROM costs WHERE trip_id = ? ORDER BY COALESCE(day, created_at) DESC, id DESC").all(id) as Omit<Cost, "shares">[])
+      .map(c => ({ ...c, shares: shares.filter(s => s.cost_id === c.id).map(s => s.user_id) }));
+  }
 
-  const lists = db.prepare("SELECT id, title, owner_id, position, created_by FROM lists WHERE trip_id = ? AND (owner_id IS NULL OR owner_id = ?) ORDER BY owner_id IS NOT NULL, position, id").all(id, viewer!.id) as Omit<List, "items">[];
-  const items = lists.length
-    ? db.prepare(`SELECT id, list_id, text, done, done_by, assigned_to, position, created_by FROM list_items WHERE list_id IN (${lists.map(() => "?").join(",")}) ORDER BY position, id`).all(...lists.map(l => l.id)) as (ListItem & { list_id: number })[]
-    : [];
-  state.lists = lists.map(l => ({ ...l, items: items.filter(i => i.list_id === l.id).map(({ list_id: _l, ...i }) => i) }));
+  if (siteOn(trip, "lists")) {
+    const lists = db.prepare("SELECT id, title, owner_id, position, created_by FROM lists WHERE trip_id = ? AND (owner_id IS NULL OR owner_id = ?) ORDER BY owner_id IS NOT NULL, position, id").all(id, viewer!.id) as Omit<List, "items">[];
+    const items = lists.length
+      ? db.prepare(`SELECT id, list_id, text, done, done_by, assigned_to, position, created_by FROM list_items WHERE list_id IN (${lists.map(() => "?").join(",")}) ORDER BY position, id`).all(...lists.map(l => l.id)) as (ListItem & { list_id: number })[]
+      : [];
+    state.lists = lists.map(l => ({ ...l, items: items.filter(i => i.list_id === l.id).map(({ list_id: _l, ...i }) => i) }));
+  }
 
-  const votes = db.prepare("SELECT v.idea_id, v.user_id FROM idea_votes v JOIN ideas i ON i.id = v.idea_id WHERE i.trip_id = ?").all(id) as { idea_id: number; user_id: number }[];
-  state.ideas = (db.prepare("SELECT id, title, notes, url, kind, lat, lng, address, stop_id, created_by, created_at FROM ideas WHERE trip_id = ? ORDER BY id DESC").all(id) as Omit<Idea, "votes">[])
-    .map(i => ({ ...i, votes: votes.filter(v => v.idea_id === i.id).map(v => v.user_id) }));
+  if (siteOn(trip, "ideas")) {
+    const votes = db.prepare("SELECT v.idea_id, v.user_id FROM idea_votes v JOIN ideas i ON i.id = v.idea_id WHERE i.trip_id = ?").all(id) as { idea_id: number; user_id: number }[];
+    state.ideas = (db.prepare("SELECT id, title, notes, url, kind, lat, lng, address, stop_id, created_by, created_at FROM ideas WHERE trip_id = ? ORDER BY id DESC").all(id) as Omit<Idea, "votes">[])
+      .map(i => ({ ...i, votes: votes.filter(v => v.idea_id === i.id).map(v => v.user_id) }));
+  }
 
-  state.bookings = db.prepare("SELECT * FROM bookings WHERE trip_id = ? ORDER BY check_in IS NULL, check_in, id").all(id) as Booking[];
+  if (siteOn(trip, "bookings")) state.bookings = db.prepare("SELECT * FROM bookings WHERE trip_id = ? ORDER BY check_in IS NULL, check_in, id").all(id) as Booking[];
 
   // Positions from the last 3 hours, of people still sharing.
-  state.locations = db.prepare(`
+  if (siteOn(trip, "location")) state.locations = db.prepare(`
     SELECT l.user_id, l.lat, l.lng, l.accuracy, l.heading, l.speed, l.at FROM locations l
     JOIN trip_members m ON m.trip_id = l.trip_id AND m.user_id = l.user_id AND m.sharing_location = 1
     WHERE l.trip_id = ? AND l.at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 hours')`).all(id) as LiveLocation[];
@@ -128,8 +141,8 @@ export function listTrips(viewer: Viewer | null | undefined): TripSummary[] {
     SELECT t.id, t.name, t.start_date, t.end_date, t.status, t.is_public,
       (SELECT COUNT(*) FROM stops s WHERE s.trip_id = t.id) AS stops
     FROM trips t ORDER BY t.status = 'current' DESC, COALESCE(t.start_date, t.created_at) DESC`).all() as TripSummary[];
-  return rows.filter(t => {
+  return rows.flatMap(t => {
     const trip = tripById(t.id)!;
-    return viewer?.isAdmin || canView(viewer, trip);
+    return viewer?.isAdmin || canView(viewer, trip) ? [{ ...t, can_edit: permsFor(viewer, trip).planner }] : [];
   });
 }

@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import crypto from "crypto";
 import db from "../../../lib/db";
 import { tripCalendar } from "../../../lib/ics";
+import { siteOff } from "../../../lib/features";
 import { canView } from "../../../lib/trips";
 import { one, tripFrom } from "../../../lib/tripApi";
 import { originFrom } from "../../../lib/ssoCore";
@@ -15,11 +16,12 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const token = one(req.query.token);
   const tokenOk = !!trip?.calendar_token && token.length === trip.calendar_token.length &&
     crypto.timingSafeEqual(Buffer.from(token), Buffer.from(trip.calendar_token));
-  if (!trip || (!tokenOk && !canView(null, trip))) return res.status(404).send("There's no calendar here.");
+  if (!trip || (trip.status !== "current" && siteOff().includes("trips")) || (!tokenOk && !canView(null, trip))) return res.status(404).send("There's no calendar here.");
   const stops = db.prepare("SELECT * FROM stops WHERE trip_id = ? ORDER BY position, id").all(trip.id) as Stop[];
-  const events = trip.timeline_on ? db.prepare("SELECT * FROM events WHERE trip_id = ?").all(trip.id) as EventItem[] : [];
+  const off = siteOff();   // calendar apps can't say who they are, so this goes for admins' calendars too
+  const events = trip.timeline_on && !off.includes("timeline") ? db.prepare("SELECT * FROM events WHERE trip_id = ?").all(trip.id) as EventItem[] : [];
   // Bookings (with confirmation numbers) only through the secret link.
-  const bookings = tokenOk ? db.prepare("SELECT * FROM bookings WHERE trip_id = ?").all(trip.id) as Booking[] : [];
+  const bookings = tokenOk && !off.includes("bookings") ? db.prepare("SELECT * FROM bookings WHERE trip_id = ?").all(trip.id) as Booking[] : [];
   const host = new URL(originFrom(n => req.headers[n])).host;
   res.setHeader("Content-Type", "text/calendar; charset=utf-8");
   res.setHeader("Content-Disposition", `inline; filename="${trip.name.replace(/[^\w -]/g, "").trim() || "trip"}.ics"`);

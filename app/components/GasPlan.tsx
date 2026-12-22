@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { CarName } from "./CarIcon";
+import Fold from "./Fold";
 import { useLoadedTrip } from "./TripContext";
 import { ErrorLine, useRun } from "./ui";
 import { fmtMiles } from "@/lib/calc";
 import { fewestFills, lineSlice, nextFill, pickStation, routeAlong, stopIndexes, thirstiest } from "@/lib/extras";
-import { featureOn } from "@/lib/types";
+import { siteOn, tripFeatureOn } from "@/lib/types";
 
 interface Found { id: string; name: string; address: string; note: string; lat: number; lng: number }
 /** One fill-up: a gas stop already on the route, a station to add, or just the area when no station turned up. */
@@ -18,13 +20,13 @@ const CHUNK = 80;   // km of road searched at a time
 
 /** The fewest times the whole group has to fill up, set by the car that runs out first, and where to do it. */
 export default function GasPlan() {
-  const { state, route, act } = useLoadedTrip();
+  const { state, route, act, tripParam } = useLoadedTrip();
   const { trip, cars, stops, perms } = state;
   const { run, err, busy } = useRun();
   const [plan, setPlan] = useState<{ key: string; fills: Fill[] } | null>(null);
   const [status, setStatus] = useState("");
   const thirsty = thirstiest(cars);
-  if (!featureOn(trip, "range") || !route || route.straight || route.line.length < 2 || stops.length < 2 || !thirsty) return null;
+  if (!tripFeatureOn(trip, "range") || !siteOn(trip, "gasplan") || !route || route.straight || route.line.length < 2 || stops.length < 2 || !thirsty) return null;
   const { car, rangeKm } = thirsty;
   const total = route.km;
   const least = fewestFills(total, rangeKm);
@@ -73,11 +75,10 @@ export default function GasPlan() {
   const extra = fills ? stops.filter(s => s.kind === "fuel" && !fills.some(f => f.stopId === s.id)) : [];
   const toAdd = fills?.filter(f => f.find) ?? [];
   return (
-    <div className="extra-card">
-      <h3 className="extra-title">⛽ Fewest gas stops</h3>
+    <Fold id="gasplan" title="⛽ Fewest gas stops" note={least === 0 ? "One tank does it" : `${least} fill-up${least === 1 ? "" : "s"}`}>
       <p className="settings-hint">
         {least === 0 ? <>Everyone can do the whole trip on one tank. 🎉</>
-          : <><b className="gas-count">{least} fill-up{least === 1 ? "" : "s"}</b> if everyone starts full and fills up together. {car.emoji} {car.name} sets the pace: about {fmtMiles(rangeKm)} a tank with some to spare.</>}
+          : <><b className="gas-count">{least} fill-up{least === 1 ? "" : "s"}</b> if everyone starts full and fills up together. <CarName car={car} /> sets the pace: about {fmtMiles(rangeKm)} a tank with some to spare.</>}
       </p>
       <ErrorLine err={err} />
       {busy && status && <p className="find-status" role="status">{status}</p>}
@@ -105,7 +106,7 @@ export default function GasPlan() {
           {fills && !busy && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setPlan(null)}>Hide</button>}
         </div>
       )}
-      {perms.member && cars.some(c => !(c.tank > 0)) && <p className="settings-hint" style={{ marginTop: 6 }}>Leaves out {cars.filter(c => !(c.tank > 0)).map(c => c.name).join(", ")}: no tank size yet. <Link className="text-link" href="/cars">Add it on Cars</Link></p>}
-    </div>
+      {perms.member && cars.some(c => !(c.tank > 0)) && <p className="settings-hint" style={{ marginTop: 6 }}>Leaves out {cars.filter(c => !(c.tank > 0)).map(c => c.name).join(", ")}: no tank size yet. <Link className="text-link" href={`/cars${tripParam ? `?trip=${tripParam}` : ""}`}>Add it on Cars</Link></p>}
+    </Fold>
   );
 }

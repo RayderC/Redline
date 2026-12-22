@@ -34,7 +34,9 @@ export default function Login() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [sso, setSso] = useState(false);
+  const [join, setJoin] = useState(true);
   const router = useRouter();
+  useEffect(() => { fetch("/api/signup").then(r => (r.ok ? r.json() : null)).then(d => { if (d) setJoin(!!d.open); }).catch(() => {}); }, []);
 
   useEffect(() => {
     const ssoError = new URLSearchParams(window.location.search).get("sso_error");
@@ -120,7 +122,7 @@ export default function Login() {
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           {sso && <a className="btn btn-secondary sso-btn" href="/api/sso?start=1">Sign in with Amethyst</a>}
         </form>
-        <p className="auth-foot">New here? <Link href="/signup" className="text-link">Make an account</Link></p>
+        {join && <p className="auth-foot">New here? <Link href="/signup" className="text-link">Make an account</Link></p>}
         <p className="auth-foot"><Link href="/" className="text-link">Just look at the plan</Link></p>
       </div>
     </div>

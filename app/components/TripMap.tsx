@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type * as ML from "maplibre-gl";
+import { carSvg } from "@/lib/carIcons";
 import { kindOf, type Car, type Idea, type LiveLocation, type Member, type Route, type Stop } from "@/lib/types";
 
 /** Where someone clicked on the map, with the name of the place under the pointer when the map knows it. */
@@ -19,12 +20,8 @@ export interface MapProps {
   onSelect?: (stopId: number) => void;
   /** A click on the map (planners: to add a stop there). */
   onMapClick?: (p: MapPoint) => void;
-  /** Lets planners drag a stop's pin to move it. */
-  onMoveStop?: (stopId: number, lat: number, lng: number) => void;
   /** A place about to be added, shown as a pulsing pin. */
   preview?: { lat: number; lng: number } | null;
-  /** Lets the place about to be added be dragged to the exact spot. */
-  onPreviewMove?: (lat: number, lng: number) => void;
   /** Changes to this make the map fit everything again. */
   fitKey?: string;
   /** Places found along the route: tap one to add it. */
@@ -95,8 +92,8 @@ export default function TripMap(p: MapProps) {
   const [layer, setLayer] = useState<Layer>("dark");
   const [failed, setFailed] = useState(false);
   const fitted = useRef<string | null>(null);
-  const cb = useRef({ click: p.onMapClick, select: p.onSelect, move: p.onMoveStop, preview: p.onPreviewMove, find: p.onPickFind, view: p.onView });
-  useEffect(() => { cb.current = { click: p.onMapClick, select: p.onSelect, move: p.onMoveStop, preview: p.onPreviewMove, find: p.onPickFind, view: p.onView }; });
+  const cb = useRef({ click: p.onMapClick, select: p.onSelect, find: p.onPickFind, view: p.onView });
+  useEffect(() => { cb.current = { click: p.onMapClick, select: p.onSelect, find: p.onPickFind, view: p.onView }; });
 
   // MapLibre needs `window` and WebGL, so it loads in the browser only.
   useEffect(() => {
@@ -168,25 +165,23 @@ export default function TripMap(p: MapProps) {
   }, [ready, styleGen, p.route]);
 
   // Stops.
-  const canMove = !!p.onMoveStop;
   useEffect(() => {
     const m = map.current, mod = lib.current;
     if (!ready || !m || !mod) return;
     marks.current.stops.forEach(x => x.remove());
     marks.current.stops = p.stops.map((s, i) => {
       const k = kindOf(s.kind);
-      const elm = div(`pin${p.selected === s.id ? " pin-on" : ""}${canMove ? " pin-move" : ""}`, `<span class="pin-n">${i + 1}</span><span class="pin-e">${k.emoji}</span>`, `--pin:${k.color}`);
-      elm.title = canMove ? `${s.name} (drag to move)` : s.name;
-      const mk = new mod.Marker({ element: elm, anchor: "bottom", draggable: canMove })
+      const elm = div(`pin${p.selected === s.id ? " pin-on" : ""}`, `<span class="pin-n">${i + 1}</span><span class="pin-e">${k.emoji}</span>`, `--pin:${k.color}`);
+      elm.title = s.name;
+      const mk = new mod.Marker({ element: elm, anchor: "bottom" })
         .setLngLat([s.lng, s.lat])
         .setPopup(new mod.Popup({ offset: 40, closeButton: false }).setHTML(`<b>${i + 1}. ${esc(s.name)}</b>${s.address ? `<br><span class="pop-sub">${esc(s.address)}</span>` : ""}${s.day ? `<br><span class="pop-sub">${esc(s.day)}${s.arrive_time ? ` · ${esc(s.arrive_time)}` : ""}</span>` : ""}`))
         .addTo(m);
       elm.addEventListener("click", () => cb.current.select?.(s.id));
-      if (canMove) mk.on("dragend", () => { const ll = mk.getLngLat(); cb.current.move?.(s.id, ll.lat, ll.lng); });
       if (p.selected === s.id) mk.getElement().style.zIndex = "5";
       return mk;
     });
-  }, [ready, p.stops, p.selected, canMove]);
+  }, [ready, p.stops, p.selected]);
 
   // Ideas.
   useEffect(() => {
@@ -221,10 +216,11 @@ export default function TripMap(p: MapProps) {
     marks.current.cars = (p.locations ?? []).map(loc => {
       const who = p.members?.find(x => x.user_id === loc.user_id);
       const car = p.cars?.find(c => c.id === who?.car_id);
+      const owner = car && car.owner_id !== loc.user_id ? p.members?.find(x => x.user_id === car.owner_id)?.name : "";
       const stale = Date.now() - Date.parse(loc.at) > 15 * 60_000;
-      return new mod.Marker({ element: div(`car-pin${stale ? " car-stale" : ""}`, car?.emoji ?? "🙂", `--car:${car?.color ?? "#22d3ee"}`) })
+      return new mod.Marker({ element: div(`car-pin${car ? " car-pin-car" : ""}${stale ? " car-stale" : ""}`, car ? carSvg(car) : "🙂", `--car:${car?.color ?? "#22d3ee"}`) })
         .setLngLat([loc.lng, loc.lat])
-        .setPopup(new mod.Popup({ offset: 20, closeButton: false }).setHTML(`<b>${esc(who?.name ?? "Someone")}</b>${car ? ` · ${esc(car.name)}` : ""}<br><span class="pop-sub">${ago(loc.at)}${loc.speed ? ` · ${Math.round(loc.speed * 2.23694)} mph` : ""}</span>`))
+        .setPopup(new mod.Popup({ offset: 20, closeButton: false }).setHTML(`<b>${esc(who?.name ?? "Someone")}</b>${car ? ` · ${esc(car.name)}` : ""}${owner ? `<br><span class="pop-sub">${esc(owner)}'s car</span>` : ""}<br><span class="pop-sub">${ago(loc.at)}${loc.speed ? ` · ${Math.round(loc.speed * 2.23694)} mph` : ""}</span>`))
         .addTo(m);
     });
   }, [ready, p.locations, p.members, p.cars]);
@@ -238,8 +234,7 @@ export default function TripMap(p: MapProps) {
     marks.current.preview?.remove();
     marks.current.preview = undefined;
     if (!pv) return;
-    const mk = new mod.Marker({ element: div(`preview-pin${cb.current.preview ? " preview-move" : ""}`, ""), draggable: !!cb.current.preview }).setLngLat([pv.lng, pv.lat]).addTo(m);
-    mk.on("dragend", () => { const ll = mk.getLngLat(); cb.current.preview?.(ll.lat, ll.lng); });
+    const mk = new mod.Marker({ element: div("preview-pin", "") }).setLngLat([pv.lng, pv.lat]).addTo(m);
     marks.current.preview = mk;
     if (!m.getBounds().contains([pv.lng, pv.lat])) m.flyTo({ center: [pv.lng, pv.lat], zoom: Math.max(m.getZoom(), 9) });
   }, [ready, pvKey]); // eslint-disable-line react-hooks/exhaustive-deps

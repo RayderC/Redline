@@ -15,7 +15,7 @@ import TripSettings from "@/app/components/TripSettings";
 import { useLoadedTrip } from "@/app/components/TripContext";
 import { ErrorLine, fmtRange, useMoney, useRun } from "@/app/components/ui";
 import { bestSpot, carStats, fmtMiles, fmtMinutes } from "@/lib/calc";
-import { STOP_KINDS, type StopKind } from "@/lib/types";
+import { siteOn, STOP_KINDS, type StopKind } from "@/lib/types";
 
 /** A stop being added: shown on the map and in a card until it is saved or dropped. */
 interface Draft { lat: number; lng: number; name: string; address: string; kind: StopKind; index: number; looking: boolean; approx?: boolean }
@@ -35,7 +35,7 @@ export default function MapPage() {
   const [settings, setSettings] = useState(false);
   const [fitKey, setFitKey] = useState("first");
 
-  const weather = useWeather(trip.id, stops);
+  const weather = useWeather(trip.id, stops, siteOn(trip, "weather"));
   const gas = useMemo(() => carStats(state.cars, state.members, route?.km ?? 0, trip), [state.cars, state.members, route?.km, trip]);
   const gasTotal = gas.reduce((s, g) => s + g.cost, 0);
   const near = stops.length ? { lat: stops[stops.length - 1].lat, lng: stops[stops.length - 1].lng } : null;
@@ -66,8 +66,10 @@ export default function MapPage() {
     if (ok) setDraft(null);
   }
 
-  function moveStop(id: number, lat: number, lng: number) {
-    run(() => act("stop.update", { id, lat, lng }));
+  // Only the street was found: the next tap on the map says where on it, and the rest stays as it was.
+  function tapMap(p: MapPoint) {
+    if (draft?.approx) setDraft({ ...draft, lat: p.lat, lng: p.lng, approx: false, index: bestSpot(stops, p) });
+    else startDraft(p, !p.name);
   }
 
   return (
@@ -75,11 +77,10 @@ export default function MapPage() {
       <section className="map-pane">
         <TripMap stops={stops} route={route} ideas={state.ideas} showIdeas={showIdeas && perms.member} locations={state.locations}
           members={state.members} cars={state.cars} selected={selected} onSelect={id => { setDraft(null); setSelected(id); folders.open(stops.find(s => s.id === id)?.day ?? ""); }}
-          onMapClick={perms.planner ? (p: MapPoint) => startDraft(p, !p.name) : undefined}
-          onMoveStop={perms.planner ? moveStop : undefined}
+          onMapClick={perms.planner ? tapMap : undefined}
           finds={finder.finds} findEmoji={finder.emoji} onView={finder.setView}
           onPickFind={perms.planner ? id => { const f = finder.finds.find(x => x.id === id); if (f) startDraft({ ...f, address: [f.address, f.note].filter(Boolean).join(" · ") }, false); } : undefined}
-          preview={draft} onPreviewMove={(lat, lng) => setDraft(d => (d ? { ...d, lat, lng, approx: false, index: bestSpot(stops, { lat, lng }) } : d))} fitKey={`${trip.id}:${fitKey}`} />
+          preview={draft} fitKey={`${trip.id}:${fitKey}`} />
         {draft && (
           <div className="draft-card" role="dialog" aria-label="Add a stop">
             <div className="draft-top">
@@ -88,7 +89,7 @@ export default function MapPage() {
               <button className="btn btn-ghost btn-sm" onClick={() => setDraft(null)} aria-label="Cancel"><Icon name="close" size={16} /></button>
             </div>
             {draft.address && <p className="settings-hint draft-addr">{draft.address}</p>}
-            {draft.approx && <p className="draft-approx">The street was found but not the house number. Drag the purple dot to the exact spot.</p>}
+            {draft.approx && <p className="draft-approx">The street was found but not the house number. Tap the exact spot on the map if you want it closer.</p>}
             <div className="chip-wrap draft-kinds">
               {STOP_KINDS.map(k => <button key={k.id} type="button" className={`filter-chip${draft.kind === k.id ? " filter-chip--active" : ""}`} onClick={() => setDraft({ ...draft, kind: k.id })}>{k.emoji} {k.label}</button>)}
             </div>
@@ -129,13 +130,13 @@ export default function MapPage() {
         {perms.planner && (
           <div className="add-stop">
             <PlaceSearch onPick={p => startDraft(p, false)} near={near} placeholder={stops.length ? "Add a stop: town, campground, gas station…" : "Where does the trip start?"} />
-            <p className="settings-hint" style={{ marginTop: 6 }}>Or click anywhere on the map, or paste a Google or Apple Maps link. Drag a pin to move a stop.</p>
+            <p className="settings-hint" style={{ marginTop: 6 }}>Or click anywhere on the map, or paste a Google or Apple Maps link.{stops.length > 1 && " The + between two stops adds one right there."}</p>
             {stops.length > 1 && route && <FindAlong finder={finder} />}
             <div className="flex gap-2" style={{ marginTop: 8, flexWrap: "wrap" }}>
               {stops.length > 2 && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { if (confirm("Flip the whole route around?")) run(() => act("stop.reverse")); }}><Icon name="swap" size={14} /> Reverse</button>}
               <button className="btn btn-ghost btn-sm" onClick={() => setFitKey(String(Date.now()))}><Icon name="locate" size={14} /> Show all</button>
               {stops.length > 0 && <OfflineSave route={route} stops={stops} />}
-              <button className="btn btn-ghost btn-sm" onClick={() => setAnnounce(true)}>📣 Message everyone</button>
+              {siteOn(trip, "notify") && siteOn(trip, "notify_trip") && <button className="btn btn-ghost btn-sm" onClick={() => setAnnounce(true)}>📣 Message everyone</button>}
             </div>
           </div>
         )}

@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import db from "../../../lib/db";
 import { getApiSession } from "../../../lib/auth";
 import { checkCsrf } from "../../../lib/csrf";
+import { hiddenFrom } from "../../../lib/features";
 import { isPushEndpoint, notifyUser, vapidPublicKey } from "../../../lib/push";
 import { checkRateLimit } from "../../../lib/rateLimit";
 
@@ -49,6 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.json({ prefs: { plan: !!p.plan, reminders: !!p.reminders, trip: !!p.trip } });
   }
   if (req.method === "PUT") {
+    if (hiddenFrom(session.user).includes("notify")) return res.status(403).json({ message: "An admin has notifications turned off right now." });
     if (!checkRateLimit(`push-test:${uid}`, 5, 10 * 60_000)) return res.status(429).json({ message: "Enough tests for now." });
     const sent = await notifyUser(uid, { title: "Redline 🚗", body: "Notifications work on this device.", url: "/settings", tag: "test" });
     return res.json({ sent });

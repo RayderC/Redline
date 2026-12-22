@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import CarIcon, { CarName } from "@/app/components/CarIcon";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
 import { shareKey } from "@/app/components/LocationSharer";
@@ -10,11 +11,15 @@ import { Empty, ErrorLine, Field, nameOf, noFill, PageHead, useMoney, useRun } f
 import { LeaderboardCard } from "@/app/components/TripExtras";
 import { carPeople, carStats, fmtMiles, L_PER_GAL, l100ToMpg, mpgToL100, perLToGal } from "@/lib/calc";
 import { rangeKm } from "@/lib/extras";
-import { featureOn } from "@/lib/types";
-import type { Car, Fuel } from "@/lib/types";
+import { CAR_ICONS } from "@/lib/carIcons";
+import { featureOn, siteOn, tripFeatureOn } from "@/lib/types";
+import type { Car, Fuel, Trip } from "@/lib/types";
 
-const EMOJI = ["🚗", "🚙", "🛻", "🚐", "🏎️", "🚕", "🚓", "🚌", "🚚", "🏍️", "🚜", "🛺"];
-const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#22d3ee", "#3b82f6", "#a855f7", "#ec4899", "#e4e6f0", "#64748b"];
+const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#22d3ee", "#3b82f6", "#a855f7", "#ec4899", "#e4e6f0", "#64748b", "#111827", "#7c2d12"];
+const RIMS = ["#c7ccd6", "#3f4453", "#d4a24c", "#ef4444", "#22d3ee", "#f8fafc"];
+const GROUPS = [...new Set(CAR_ICONS.map(c => c.group))];
+/** Tank sizes are for the range warnings and the gas planner: wanted while either is on. */
+const usesTank = (t: Trip) => tripFeatureOn(t, "range") && (siteOn(t, "range") || siteOn(t, "gasplan"));
 
 /** The cars: who's in which, each one's gas estimate, a scoreboard, and live location sharing. */
 export default function CarsPage() {
@@ -27,11 +32,12 @@ export default function CarsPage() {
   const stats = useMemo(() => carStats(cars, members, route?.km ?? 0, trip), [cars, members, route?.km, trip]);
   const myCar = members.find(m => m.user_id === me?.id)?.car_id ?? null;
   const unseated = members.filter(m => m.car_id == null && !cars.some(c => c.driver_id === m.user_id));
-  const canEdit = (c: Car) => perms.admin || c.created_by === me?.id || c.driver_id === me?.id;
+  const canEdit = (c: Car) => perms.admin || c.owner_id === me?.id || c.driver_id === me?.id;
 
   // Ranks: cheapest per person, and the most people.
   const ranked = [...stats].filter(s => s.people.length).sort((a, b) => a.perPerson - b.perPerson);
   const cheapest = ranked[0]?.car_id;
+  const board = featureOn(trip, "board");
   const fullest = [...stats].sort((a, b) => b.people.length - a.people.length)[0];
 
   return (
@@ -41,7 +47,7 @@ export default function CarsPage() {
       </PageHead>
       <ErrorLine err={err} />
 
-      {perms.member && trip.status === "current" && <ShareLocation />}
+      {perms.member && trip.status === "current" && siteOn(trip, "location") && <ShareLocation />}
 
       {cars.length === 0 ? (
         <Empty title="No cars yet" desc={perms.member ? "Add the car you're bringing: its fuel use gives everyone a gas estimate." : "Nobody has added a car yet."} />
@@ -54,19 +60,20 @@ export default function CarsPage() {
             const mine = myCar === c.id || c.driver_id === me?.id;
             return (
               <div key={c.id} className="card car-card" style={{ "--car": c.color } as React.CSSProperties}>
+                <CarIcon car={c} className="car-big" />
                 <div className="car-top">
-                  <span className="car-emoji">{c.emoji}</span>
                   <div style={{ minWidth: 0 }}>
                     <h2 className="car-name">{c.name}</h2>
-                    <p className="settings-hint">{c.model || "Car"} · {Math.round(l100ToMpg(c.economy))} MPG{c.fuel !== "gas" ? ` · ${c.fuel}` : ""}{featureOn(trip, "range") && rangeKm(c) > 0 ? ` · ${fmtMiles(rangeKm(c))} range` : ""}</p>
+                    <p className="car-owner">{c.owner_id === me?.id && me ? "Your car" : c.owner_id != null ? `${nameOf(members, c.owner_id)}'s car` : "Nobody's car yet"}</p>
+                    <p className="settings-hint">{c.model || "Car"} · {Math.round(l100ToMpg(c.economy))} MPG{c.fuel !== "gas" ? ` · ${c.fuel}` : ""}{usesTank(trip) && rangeKm(c) > 0 ? ` · ${fmtMiles(rangeKm(c))} range` : ""}</p>
                   </div>
                   <div className="car-badges">
-                    {c.id === cheapest && cars.length > 1 && <span className="badge badge-green" title="Cheapest gas per person">💰 cheapest</span>}
-                    {fullest && c.id === fullest.car_id && fullest.people.length > 1 && cars.length > 1 && <span className="badge badge-purple" title="Most people">🎉 party car</span>}
+                    {board && c.id === cheapest && cars.length > 1 && <span className="badge badge-green" title="Cheapest gas per person">💰 cheapest</span>}
+                    {board && fullest && c.id === fullest.car_id && fullest.people.length > 1 && cars.length > 1 && <span className="badge badge-purple" title="Most people">🎉 party car</span>}
                   </div>
                 </div>
                 <div className="car-people">
-                  <span className="car-seat car-driver" title="Driver">🧑‍✈️ {c.driver_id != null ? nameOf(members, c.driver_id) : "No driver yet"}</span>
+                  <span className="car-seat car-driver" title="Driver">🧑‍✈️ {c.driver_id != null ? `${nameOf(members, c.driver_id)} is driving` : "No driver yet"}</span>
                   {people.filter(id => id !== c.driver_id).map(id => <span key={id} className="car-seat">{nameOf(members, id)}</span>)}
                   {Array.from({ length: Math.max(0, c.seats - people.length) }).map((_, i) => <span key={`e${i}`} className="car-seat car-empty">empty seat</span>)}
                 </div>
@@ -89,7 +96,7 @@ export default function CarsPage() {
         </div>
       )}
 
-      {stats.length > 1 && (
+      {board && stats.length > 1 && (
         <div className="card" style={{ marginTop: 20 }}>
           <h2 className="section-title">Scoreboard</h2>
           <div className="table-wrap">
@@ -100,7 +107,7 @@ export default function CarsPage() {
                   const c = cars.find(x => x.id === s.car_id)!;
                   return (
                     <tr key={s.car_id}>
-                      <td>{i === 0 ? "🏆 " : ""}{c.emoji} {c.name}</td>
+                      <td>{i === 0 ? "🏆 " : ""}<CarName car={c} /></td>
                       <td>{s.people.length}</td>
                       <td>{s.amount} gal</td>
                       <td>{money(s.cost)}</td>
@@ -111,7 +118,7 @@ export default function CarsPage() {
               </tbody>
             </table>
           </div>
-          <p className="settings-hint" style={{ marginTop: 8 }}>Estimates from each car&apos;s fuel use and the trip&apos;s prices ({money(perLToGal(trip.fuel_price))}/gal gas, {money(perLToGal(trip.diesel_price))}/gal diesel). Log what you really spend under Costs.</p>
+          <p className="settings-hint" style={{ marginTop: 8 }}>Estimates from each car&apos;s fuel use and the trip&apos;s prices ({money(perLToGal(trip.fuel_price))}/gal gas, {money(perLToGal(trip.diesel_price))}/gal diesel).{siteOn(trip, "costs") && " Log what you really spend under Costs."}</p>
         </div>
       )}
 
@@ -135,12 +142,15 @@ function CarEditor({ car, onClose }: { car: Car | null; onClose: () => void }) {
   const { perms, members } = state;
   const { run, err, busy } = useRun();
   const [f, setF] = useState({
-    name: car?.name ?? "", model: car?.model ?? "", emoji: car?.emoji ?? "🚗", color: car?.color ?? COLORS[state.cars.length % COLORS.length],
+    name: car?.name ?? "", model: car?.model ?? "", icon: car?.icon ?? "sedan", rims: car?.rims ?? RIMS[0], owner_id: (car ? car.owner_id : state.me?.id ?? null) as number | null, color: car?.color ?? COLORS[state.cars.length % COLORS.length],
     fuel: (car?.fuel ?? "gas") as Fuel, economy: car ? String(l100ToMpg(car.economy)) : "25", seats: String(car?.seats ?? 5), driver_id: car?.driver_id ?? null as number | null,
     // Gallons on screen, litres in the database.
     tank: car?.tank ? String(Math.round((car.tank / L_PER_GAL) * 10) / 10) : "",
   });
   const set = (k: keyof typeof f, v: unknown) => setF(p => ({ ...p, [k]: v }));
+
+  // The owner (or an admin) says whose car it is; only an admin can add one for someone else.
+  const canGive = perms.admin || (!!car && car.owner_id === state.me?.id);
 
   async function save() {
     // MPG on screen, litres per 100 km in the database (what the gas maths uses).
@@ -148,24 +158,47 @@ function CarEditor({ car, onClose }: { car: Car | null; onClose: () => void }) {
     const economy = !(n > 0) ? f.economy : mpgToL100(n);
     const t = Number(f.tank);
     const tank = !f.tank.trim() ? 0 : !(t >= 0) ? f.tank : Math.round(t * L_PER_GAL * 100) / 100;
-    const body = { name: f.name, model: f.model, emoji: f.emoji, color: f.color, fuel: f.fuel, economy, tank, seats: f.seats, ...(car ? { id: car.id, driver_id: f.driver_id } : {}) };
+    const body = { name: f.name, model: f.model, icon: f.icon, rims: f.rims, color: f.color, fuel: f.fuel, economy, tank, seats: f.seats, ...(canGive ? { owner_id: f.owner_id } : {}), ...(car ? { id: car.id, driver_id: f.driver_id } : {}) };
     if (await run(() => act(car ? "car.update" : "car.add", body))) onClose();
   }
 
   return (
     <Modal title={car ? `Edit ${car.name}` : "Add your car"} onClose={onClose} footer={
       <div className="flex gap-2">
-        {car && <button className="btn btn-danger" onClick={async () => { if (confirm(`Remove ${car.name}? Everyone in it goes back to "not in a car".`) && await run(() => act("car.delete", { id: car.id }))) onClose(); }}>Remove</button>}
+        {car && canGive && <button className="btn btn-danger" onClick={async () => { if (confirm(`Remove ${car.name}? Everyone in it goes back to "not in a car".`) && await run(() => act("car.delete", { id: car.id }))) onClose(); }}>Remove</button>}
         <button className="btn btn-primary" disabled={busy || !f.name.trim()} onClick={save}>{car ? "Save" : "Add car"}</button>
       </div>}>
       <div className="form-stack">
         <ErrorLine err={err} />
         <Field label="Name it" htmlFor="car-name" hint="Something fun: “The Beast”, “Sam's Civic”…"><input id="car-name" className="form-input" {...noFill} autoFocus value={f.name} onChange={e => set("name", e.target.value)} /></Field>
         <Field label="Make and model" htmlFor="car-model"><input id="car-model" className="form-input" {...noFill} value={f.model} onChange={e => set("model", e.target.value)} placeholder="2015 Subaru Outback" /></Field>
+        {canGive && (
+          <Field label="Whose car is it?" htmlFor="car-owner" hint="It can have a different driver.">
+            <select id="car-owner" className="form-select" value={f.owner_id ?? ""} onChange={e => set("owner_id", e.target.value ? Number(e.target.value) : null)}>
+              {f.owner_id == null && <option value="">Nobody yet</option>}
+              {members.map(m => <option key={m.user_id} value={m.user_id}>{m.name}{m.user_id === state.me?.id ? " (you)" : ""}</option>)}
+            </select>
+          </Field>
+        )}
         <Field label="Look">
-          <div className="emoji-pick">{EMOJI.map(e => <button key={e} type="button" className={f.emoji === e ? "on" : ""} onClick={() => set("emoji", e)}>{e}</button>)}</div>
-          <div className="color-pick">{COLORS.map(c => <button key={c} type="button" aria-label={c} className={f.color === c ? "on" : ""} style={{ background: c }} onClick={() => set("color", c)} />)}</div>
+          <CarIcon car={f} className="car-preview" />
+          <div className="car-pick" role="group" aria-label="Kind of car">
+            {GROUPS.map(g => (
+              <div key={g} className="car-pick-group">
+                <p className="settings-hint">{g}</p>
+                <div className="car-pick-grid">
+                  {CAR_ICONS.filter(c => c.group === g).map(c => (
+                    <button key={c.id} type="button" className={f.icon === c.id ? "on" : ""} aria-pressed={f.icon === c.id} onClick={() => set("icon", c.id)}>
+                      <CarIcon car={{ icon: c.id, color: f.color, rims: f.rims }} className="car-thumb" /><span>{c.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
         </Field>
+        <Field label="Paint"><ColorPick colors={COLORS} value={f.color} onPick={c => set("color", c)} label="Any paint color" /></Field>
+        <Field label="Wheels"><ColorPick colors={RIMS} value={f.rims} onPick={c => set("rims", c)} label="Any wheel color" /></Field>
         <Field label="Fuel">
           <div className="chip-wrap">
             {(["gas", "diesel"] as Fuel[]).map(x => <button key={x} type="button" className={`filter-chip${f.fuel === x ? " filter-chip--active" : ""}`} onClick={() => set("fuel", x)}>{x === "gas" ? "⛽ Gas" : "🛢️ Diesel"}</button>)}
@@ -177,13 +210,13 @@ function CarEditor({ car, onClose }: { car: Car | null; onClose: () => void }) {
           </Field>
           <Field label="Seats" htmlFor="car-seats"><input id="car-seats" type="number" min={1} max={60} className="form-input" value={f.seats} onChange={e => set("seats", e.target.value)} /></Field>
         </div>
-        {featureOn(state.trip, "range") && (
+        {usesTank(state.trip) && (
           <Field label="Gas tank (gallons)" htmlFor="car-tank"
             hint="For the range warnings and gas stops. Small car ~12, SUV ~18, truck ~26.">
             <input id="car-tank" inputMode="decimal" className="form-input" value={f.tank} placeholder="Not set" onChange={e => set("tank", e.target.value)} style={{ maxWidth: 160 }} />
           </Field>
         )}
-        {car && (perms.admin || car.created_by === state.me?.id || car.driver_id === state.me?.id) && (
+        {car && (
           <Field label="Driver" htmlFor="car-driver">
             <select id="car-driver" className="form-select" value={f.driver_id ?? ""} onChange={e => set("driver_id", e.target.value ? Number(e.target.value) : null)}>
               <option value="">Nobody yet</option>
@@ -194,6 +227,19 @@ function CarEditor({ car, onClose }: { car: Car | null; onClose: () => void }) {
         {car && perms.admin && <SeatPeople car={car} />}
       </div>
     </Modal>
+  );
+}
+
+/** A few good colors, and a picker for any other. */
+function ColorPick({ colors, value, onPick, label }: { colors: string[]; value: string; onPick: (c: string) => void; label: string }) {
+  const own = !colors.includes(value);
+  return (
+    <div className="color-pick">
+      {colors.map(c => <button key={c} type="button" aria-label={c} aria-pressed={value === c} className={value === c ? "on" : ""} style={{ background: c }} onClick={() => onPick(c)} />)}
+      <label className={`color-any${own ? " on" : ""}`} style={own ? { background: value } : undefined} title={label}>
+        <input type="color" aria-label={label} value={value} onChange={e => onPick(e.target.value)} />
+      </label>
+    </div>
   );
 }
 

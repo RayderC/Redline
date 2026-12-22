@@ -9,6 +9,7 @@ import type { Report } from "@/lib/types";
 const WHY = {
   off: "hasn't turned notifications on",
   muted: "switched off “On the trip” notifications",
+  site: "notifications are turned off for them in Admin",
   failed: "their phone's notification service didn't take it",
 } as const;
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import AddHere from "./AddHere";
 import EventEditor from "./EventEditor";
 import Icon from "./Icon";
 import IdeaEditor from "./IdeaEditor";
@@ -13,7 +14,7 @@ import { useDrag, type DragItem, type DropSpot } from "./useDrag";
 import { WeatherChip, type useWeather } from "./Weather";
 import { fmtMiles, fmtMinutes, fmtTime } from "@/lib/calc";
 import { planDay, toHm, tripDays, type DayRow } from "@/lib/plan";
-import { featureOn, kindOf, type EventItem, type Idea, type Stop } from "@/lib/types";
+import { featureOn, kindOf, siteOn, type EventItem, type Idea, type Stop } from "@/lib/types";
 
 const IDEAS = "ideas";
 
@@ -89,7 +90,12 @@ export default function DayFolders({ selected, onSelect, folders, weather }: {
     const prev = stops[i - 1];
     return (
       <li key={`s${s.id}`} data-drop={`stop:${s.id}`} className={over === `stop:${s.id}:before` ? "drop-before" : over === `stop:${s.id}:after` ? "drop-after" : undefined}>
-        {r.leg && prev && <div className="leg"><Icon name="car" size={13} /> {fmtMiles(r.leg.km)} · {fmtMinutes(r.leg.minutes)}{first && ` from ${prev.name}`}</div>}
+        {prev && (r.leg || perms.planner) && (
+          <div className="leg">
+            {r.leg && <span className="leg-info"><Icon name="car" size={13} /> {fmtMiles(r.leg.km)} · {fmtMinutes(r.leg.minutes)}{first && ` from ${prev.name}`}</span>}
+            {perms.planner && <AddHere before={s} day={s.day} onAdded={onSelect} label={`Add a stop between ${prev.name} and ${s.name}`} />}
+          </div>
+        )}
         <div className={`stop-row${open ? " stop-open" : ""}${dragging?.kind === "stop" && dragging.id === s.id ? " is-dragged" : ""}`}>
           <button type="button" className="stop-main" aria-expanded={open} onClick={() => onSelect(open ? null : s.id)}>
             <span className="stop-num" style={{ "--pin": k.color } as React.CSSProperties}>{i + 1}</span>
@@ -155,7 +161,8 @@ export default function DayFolders({ selected, onSelect, folders, weather }: {
       )}
       {perms.planner && !days.length && stops.length > 0 && <p className="settings-hint" style={{ marginBottom: 8 }}>Set the trip&apos;s first and last day in Edit trip to sort the stops into days.</p>}
       {keys.map(day => {
-        const plan = planDay(day || null, stops, events, legs);
+        const day_ = planDay(day || null, stops, events, legs);
+        const plan = { ...day_, last: day_.rows.flatMap(r => (r.item.type === "stop" ? [r.item.stop] : [])).at(-1) };
         const count = plan.rows.filter(r => r.item.type === "stop").length;
         const open = !days.length || folders.isOpen(day);
         return (
@@ -180,7 +187,8 @@ export default function DayFolders({ selected, onSelect, folders, weather }: {
                 <ol className="stop-list">
                   {plan.rows.map((r, n) => (r.item.type === "stop" ? stopRow(r, r.item.stop, r.item.index, n === plan.rows.findIndex(x => x.item.type === "stop")) : eventRow(r, r.item.event)))}
                 </ol>
-                {perms.planner && day && <button type="button" className="btn btn-ghost btn-sm folder-add" onClick={() => setEditEvent({ day })}><Icon name="plus" size={13} /> Add a plan</button>}
+                {perms.planner && plan.last && plan.last.kind !== "end" && <div className="leg leg-end"><AddHere after={plan.last} day={plan.last.day} onAdded={onSelect} label={`Add a stop after ${plan.last.name}`} /></div>}
+                {perms.planner && day && siteOn(trip, "timeline") && <button type="button" className="btn btn-ghost btn-sm folder-add" onClick={() => setEditEvent({ day })}><Icon name="plus" size={13} /> Add a plan</button>}
               </>
             )}
           </section>

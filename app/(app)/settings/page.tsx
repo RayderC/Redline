@@ -5,10 +5,11 @@ import NotificationsCard from "@/app/components/NotificationsCard";
 import { SignInsCard } from "@/app/components/OpsCards";
 import { useTrip } from "@/app/components/TripContext";
 import { Empty, ErrorLine, Field, noFill, PageHead } from "@/app/components/ui";
+import { siteOn } from "@/lib/types";
 
 /** Your name on the trip, your password, and where you're signed in. */
 export default function SettingsPage() {
-  const { me, reload } = useTrip();
+  const { me, state, reload } = useTrip();
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [noPassword, setNoPassword] = useState(false);
@@ -39,7 +40,7 @@ export default function SettingsPage() {
       <PageHead title="Settings" sub={`Signed in as ${username}`} />
       {msg && (msg.ok ? <p className="settings-hint" role="status" style={{ marginBottom: 12 }}>{msg.text}</p> : <ErrorLine err={msg.text} />)}
 
-      <NotificationsCard />
+      {state && siteOn(state.trip, "notify") && <NotificationsCard />}
 
       <div className="card" style={{ marginBottom: 20 }}>
         <h2 className="section-title">Your name</h2>

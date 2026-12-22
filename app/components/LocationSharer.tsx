@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useTrip } from "./TripContext";
+import { siteOn } from "@/lib/types";
 
 /** This device sends its position when its owner turned sharing on here (it's remembered per device). */
 export const shareKey = (tripId: number) => `redline-share-${tripId}`;
@@ -24,7 +25,7 @@ export default function LocationSharer() {
   const { state, me } = useTrip();
   const last = useRef<{ lat: number; lng: number; at: number } | null>(null);
   const tripId = state?.trip.id;
-  const serverOn = !!state?.members.find(m => m.user_id === me?.id)?.sharing_location;
+  const serverOn = !!state && siteOn(state.trip, "location") && !!state.members.find(m => m.user_id === me?.id)?.sharing_location;
   const current = state?.trip.status === "current";
 
   useEffect(() => {

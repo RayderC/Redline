@@ -3,6 +3,7 @@
 import crypto from "crypto";
 import db from "./db";
 import { act, FIX_AT } from "./actions";
+import { hiddenFrom } from "./features";
 import { currentTrip, membership } from "./trips";
 
 const LATEST_MS = 3 * 3600_000;
@@ -45,6 +46,7 @@ export function trackerPoint(key: string, body: unknown, now = Date.now()): bool
   // Shows the setup page that the app got through, sharing or not.
   db.prepare("UPDATE users SET tracker_at = ? WHERE id = ?").run(new Date(now).toISOString(), user.id);
   const trip = currentTrip();
+  if (hiddenFrom({ isAdmin: !!user.is_admin }).includes("location")) return true;
   if (!trip || !membership(trip.id, user.id)?.sharing_location) return true;
   // When the position was taken, not when it got here: with no signal, the app saves them up.
   const at = Math.min(now, tst != null ? tst * 1000 : now);

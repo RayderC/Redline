@@ -294,6 +294,17 @@ const MIGRATIONS: string[] = [
   -- Electric cars are gone: any there are become 25 MPG gas cars with no tank size, for their owner to fix.
   UPDATE cars SET fuel = 'gas', economy = 9.41, tank = 0 WHERE fuel = 'electric';
   `,
+  // 6: whose car it is (apart from who's driving), and drawn cars in any color instead of an emoji.
+  `
+  ALTER TABLE cars ADD COLUMN owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+  ALTER TABLE cars ADD COLUMN icon TEXT NOT NULL DEFAULT 'sedan';
+  ALTER TABLE cars ADD COLUMN rims TEXT NOT NULL DEFAULT '#c7ccd6';
+  UPDATE cars SET owner_id = COALESCE(created_by, driver_id);
+  UPDATE cars SET icon = CASE
+    WHEN emoji LIKE '🚙%' THEN 'suv' WHEN emoji LIKE '🛻%' THEN 'pickup' WHEN emoji LIKE '🚐%' THEN 'van'
+    WHEN emoji LIKE '🚌%' THEN 'rv' WHEN emoji LIKE '🚚%' THEN 'truck' WHEN emoji LIKE '🏎%' THEN 'corvette'
+    WHEN emoji LIKE '🏍%' THEN 'motorcycle' WHEN emoji LIKE '🚜%' THEN 'jeep' ELSE 'sedan' END;
+  `,
 ];
 
 /** Opens the database and brings its tables up to date. */

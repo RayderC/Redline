@@ -2,6 +2,7 @@
 // Each person picks what they get: plan changes, reminders, and on-the-trip alerts.
 import * as webpush from "web-push";
 import db, { getSiteConfig, setSiteConfigKey } from "./db";
+import { noticesOn } from "./features";
 import type { Report } from "./types";
 
 // Who's sending, as the push services see it. Apple refuses (403) a made-up address like "@x.invalid", so this is a
@@ -47,8 +48,8 @@ export async function notifyTrip(tripId: number, kind: NoticeKind, n: Notice, ex
     SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
     JOIN users u ON u.id = p.user_id
     JOIN trip_members m ON m.user_id = u.id AND m.trip_id = ?
-    WHERE u.disabled = 0 AND u.${col} = 1 AND (? IS NULL OR u.id != ?)
-  `).all(tripId, exceptUserId ?? null, exceptUserId ?? null) as Sub[];
+    WHERE u.disabled = 0 AND u.${col} = 1 AND (? IS NULL OR u.id != ?) AND (u.is_admin = 1 OR ? = 1)
+  `).all(tripId, exceptUserId ?? null, exceptUserId ?? null, noticesOn(kind) ? 1 : 0) as Sub[];
   return (await send(subs, n)).size;
 }
 
@@ -56,15 +57,16 @@ export async function notifyTrip(tripId: number, kind: NoticeKind, n: Notice, ex
 export async function notifyTripReport(tripId: number, kind: NoticeKind, n: Notice, exceptUserId: number): Promise<Report> {
   const col = kind === "plan" ? "notify_plan" : kind === "reminders" ? "notify_reminders" : "notify_trip";
   const people = db.prepare(`
-    SELECT u.id, COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS name, u.${col} AS wants FROM users u
+    SELECT u.id, COALESCE(NULLIF(TRIM(u.display_name), ''), u.username) AS name, u.${col} AS wants, (u.is_admin = 1 OR ? = 1) AS allowed FROM users u
     JOIN trip_members m ON m.user_id = u.id AND m.trip_id = ? WHERE u.disabled = 0 AND u.id != ? ORDER BY name
-  `).all(tripId, exceptUserId) as { id: number; name: string; wants: number }[];
+  `).all(noticesOn(kind) ? 1 : 0, tripId, exceptUserId) as { id: number; name: string; wants: number; allowed: number }[];
   const devices = new Map(people.map(p => [p.id, db.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?").all(p.id) as Sub[]]));
-  const ok = await send(people.filter(p => p.wants).flatMap(p => devices.get(p.id)!), n);
+  const ok = await send(people.filter(p => p.wants && p.allowed).flatMap(p => devices.get(p.id)!), n);
   const out: Report = { reached: [], missed: [] };
   for (const p of people) {
     const mine = devices.get(p.id)!;
-    if (!mine.length) out.missed.push({ name: p.name, why: "off" });
+    if (!p.allowed) out.missed.push({ name: p.name, why: "site" });
+    else if (!mine.length) out.missed.push({ name: p.name, why: "off" });
     else if (!p.wants) out.missed.push({ name: p.name, why: "muted" });
     else if (mine.some(s => ok.has(s.endpoint))) out.reached.push(p.name);
     else out.missed.push({ name: p.name, why: "failed" });

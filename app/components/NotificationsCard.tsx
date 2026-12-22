@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import { ErrorLine } from "./ui";
 import { needsHomeScreen, pushSupported, setWantsPush, subscribeHere } from "@/lib/pushClient";
 
+import { useTrip } from "./TripContext";
+import { siteOn } from "@/lib/types";
+
 type Prefs = { plan: boolean; reminders: boolean; trip: boolean };
 const CHOICES: { key: keyof Prefs; label: string; hint: string }[] = [
   { key: "plan", label: "Plan changes", hint: "Stops added, moved or removed, timeline and booking changes." },
@@ -16,6 +19,7 @@ export default function NotificationsCard() {
   const [supported, setSupported] = useState<boolean | null>(null);
   const [standaloneNeeded, setStandaloneNeeded] = useState(false);
   const [on, setOn] = useState(false);
+  const { state } = useTrip();
   const [prefs, setPrefs] = useState<Prefs | null>(null);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -100,7 +104,7 @@ export default function NotificationsCard() {
       {prefs && (
         <div className="notify-choices">
           <p className="settings-hint" style={{ marginTop: 6 }}>Tell me about:</p>
-          {CHOICES.map(c => (
+          {CHOICES.filter(c => !state || siteOn(state.trip, `notify_${c.key}`)).map(c => (
             <label key={c.key} className="check-row notify-row">
               <input type="checkbox" checked={prefs[c.key]} onChange={e => choose(c.key, e.target.checked)} />
               <span><b>{c.label}</b><small>{c.hint}</small></span>

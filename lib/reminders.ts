@@ -1,6 +1,7 @@
 // Reminders, checked every hour: a week to go, the day before, each morning of the trip, and bookings still
 // not booked as the trip gets close. Each goes out once (notices_sent). Times are in TRIP_TIMEZONE.
 import db from "./db";
+import { siteOff } from "./features";
 import { firstTime, notifyTrip } from "./push";
 import { currentTrip } from "./trips";
 import type { Booking, Stop } from "./types";
@@ -45,6 +46,7 @@ export async function sendReminders(now = new Date()) {
   }
 
   // Bookings still to do, 14 and 3 days before they're needed.
+  if (siteOff().includes("bookings")) return;
   const todo = db.prepare("SELECT * FROM bookings WHERE trip_id = ? AND status = 'todo'").all(t) as Booking[];
   for (const b of todo) {
     const when = b.check_in ?? trip.start_date;

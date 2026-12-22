@@ -22,6 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") return res.json(list());
 
   if (req.method === "POST") {
+    const was = currentTrip()?.id;
     const name = String(req.body?.name ?? "").trim().slice(0, 120);
     if (!name) return res.status(400).json({ message: "Give the trip a name." });
     const id = db.transaction(() => {
@@ -34,13 +35,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         FROM users u WHERE u.disabled = 0`).run(newId, old?.id ?? -1);
       return newId;
     })();
-    if (id) bump(id);
+    bump(id);
+    if (was) bump(was);
     return res.json({ ok: true, id, trips: list() });
   }
 
   if (req.method === "PATCH") {
     const t = tripById(Number(req.body?.id));
     if (!t) return res.status(404).json({ message: "No such trip." });
+    const old = currentTrip();
     db.transaction(() => {
       if (req.body.status === "current") {
         db.prepare("UPDATE trips SET status = 'past' WHERE status = 'current' AND id != ?").run(t.id);
@@ -53,6 +56,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (typeof req.body.is_public === "boolean") db.prepare("UPDATE trips SET is_public = ? WHERE id = ?").run(req.body.is_public ? 1 : 0, t.id);
     })();
     bump(t.id);
+    // Open pages are listening to the trip that was current: they move over too.
+    if (old && old.id !== t.id) bump(old.id);
     return res.json({ ok: true, trips: list() });
   }
 

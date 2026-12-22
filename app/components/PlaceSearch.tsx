@@ -53,7 +53,7 @@ export default function PlaceSearch({ onPick, near, placeholder = "Search for a 
             <li key={`${r.lat},${r.lng},${i}`}>
               <button type="button" onClick={() => pick(r)}>
                 <b>{r.name}</b>
-                <span>{r.address}{r.approx ? " · street only, drag to the house" : ""}</span>
+                <span>{r.address}{r.approx ? " · street only, no house number" : ""}</span>
               </button>
             </li>
           ))}
