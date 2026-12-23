@@ -319,6 +319,17 @@ const MIGRATIONS: string[] = [
     used_at TEXT
   );
   `,
+  // 9: what Claude remembers about each trip, such as "12 people might come, plus 2 kids". Admins only.
+  `
+  CREATE TABLE facts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_facts_trip ON facts(trip_id);
+  `,
 ];
 
 /** Opens the database and brings its tables up to date. */

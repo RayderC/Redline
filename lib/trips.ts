@@ -3,7 +3,7 @@ import crypto from "crypto";
 import db from "./db";
 import { hiddenFrom, siteOff } from "./features";
 import { versionOf } from "./live";
-import type { Arrival, Booking, Car, Cost, EventItem, Idea, List, ListItem, LiveLocation, Member, Perms, Photo, Role, Stop, Trip, TripState, TripSummary } from "./types";
+import type { Arrival, Booking, Car, Cost, EventItem, Fact, Idea, List, ListItem, LiveLocation, Member, Perms, Photo, Role, Stop, Trip, TripState, TripSummary } from "./types";
 import { featureOn, siteOn } from "./types";
 
 export interface Viewer { id: number; isAdmin?: boolean }
@@ -97,12 +97,13 @@ export function loadTrip(trip: Trip, viewer: Viewer | null | undefined): TripSta
     trip: shown, version: versionOf(id), perms,
     me: me ? { id: me.id, name: nameOf(me) } : null,
     members, stops, events, cars,
-    costs: [], lists: [], ideas: [], bookings: [], locations: [], arrivals: [], photos: [],
+    costs: [], lists: [], ideas: [], bookings: [], locations: [], arrivals: [], photos: [], facts: [],
   };
   if (featureOn(trip, "photos") && (perms.member || trip.is_public)) {
     state.photos = db.prepare("SELECT id, stop_id, user_id, caption, width, height, created_at FROM photos WHERE trip_id = ? ORDER BY created_at, id").all(id) as Photo[];
   }
   if (!perms.member) return state;
+  if (perms.admin) state.facts = db.prepare("SELECT id, text FROM facts WHERE trip_id = ? ORDER BY id").all(id) as Fact[];
   if (featureOn(trip, "board")) state.arrivals = db.prepare("SELECT stop_id, car_id, at FROM stop_arrivals WHERE trip_id = ? ORDER BY at").all(id) as Arrival[];
 
   if (siteOn(trip, "costs")) {

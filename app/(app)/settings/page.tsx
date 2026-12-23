@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import ClaudeCard from "@/app/components/ClaudeCard";
+import ClaudeMemory from "@/app/components/ClaudeMemory";
 import NotificationsCard from "@/app/components/NotificationsCard";
 import { SignInsCard } from "@/app/components/OpsCards";
 import { useTrip } from "@/app/components/TripContext";
@@ -43,6 +44,7 @@ export default function SettingsPage() {
 
       {state && siteOn(state.trip, "notify") && <NotificationsCard />}
       {me.isAdmin && <ClaudeCard />}
+      {state?.perms.admin && <ClaudeMemory />}
 
       <div className="card" style={{ marginBottom: 20 }}>
         <h2 className="section-title">Your name</h2>

@@ -450,6 +450,23 @@ export function runAction(trip: Trip, viewer: Viewer, action: string, body: Body
         return {};
       }
 
+      // ---------- what Claude remembers ----------
+      case "fact.add":
+      case "fact.update":
+      case "fact.delete": {
+        // Claude trusts these, so only the people who can connect it may write them.
+        if (!p.admin) throw new ActionError("Only an admin can change what Claude remembers.", 403);
+        if (action === "fact.add") {
+          const text = str(body.text, 500, "The detail", true);
+          if ((db.prepare("SELECT COUNT(*) n FROM facts WHERE trip_id = ?").get(T) as { n: number }).n >= 100) throw new ActionError("That's 100 details already. Remove or combine some first.");
+          return { id: Number(db.prepare("INSERT INTO facts (trip_id, text, created_by) VALUES (?, ?, ?)").run(T, text, me).lastInsertRowid) };
+        }
+        const row = own<{ trip_id: number }>("facts", body.id, T, "detail");
+        if (action === "fact.delete") db.prepare("DELETE FROM facts WHERE id = ?").run(row.id);
+        else db.prepare("UPDATE facts SET text = ? WHERE id = ?").run(str(body.text, 500, "The detail", true), row.id);
+        return {};
+      }
+
       // ---------- ideas ----------
       case "idea.add": {
         const hasPlace = body.lat != null && body.lng != null && body.lat !== "" && body.lng !== "";

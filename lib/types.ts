@@ -148,6 +148,9 @@ export interface Booking {
   cost: number | null; url: string; phone: string; notes: string; created_by: number | null;
 }
 
+/** Something Claude should remember about the trip. */
+export interface Fact { id: number; text: string }
+
 export interface LiveLocation { user_id: number; lat: number; lng: number; accuracy: number | null; heading: number | null; speed: number | null; at: string }
 
 export interface Leg { km: number; minutes: number }
@@ -192,6 +195,8 @@ export interface TripState {
   arrivals: Arrival[];
   /** Photos: members, and everyone on a public trip. */
   photos: Photo[];
+  /** What Claude remembers about the trip. Admins only (empty for everyone else). */
+  facts: Fact[];
 }
 
 export interface TripSummary { id: number; name: string; start_date: string | null; end_date: string | null; status: string; is_public: number; stops: number; can_edit?: boolean }

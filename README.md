@@ -9,7 +9,7 @@ Plan a road trip together, on your own server.
 - **Group radio**: share one Spotify Jam link with the whole convoy.
 - **Bookings & campsites**, **costs** split between people with "who owes whom", **checklists**, and an **ideas** board with votes.
 - **Find along the route**: gas, food, campgrounds and rest areas near the drive. Gas and food can be kept to the brands you like, and each device remembers them.
-- **Plan with Claude**: admins can connect Claude's own app (Settings) to read and change the trip in a chat, on their own Claude plan.
+- **Plan with Claude**: admins can connect Claude's own app (Settings) to read and change the trip in a chat, on their own Claude plan. **What Claude remembers** (also in Settings) keeps details about the trip, like how many people are coming, for every later chat.
 - **Live**: changes show up on everyone's screen within a second or two.
 - **Public plan**: anyone can view the map, stops, timeline and cars without an account. Costs, lists, ideas, bookings and locations are members only.
 - **Open sign-up**: anyone can make an account and joins the current trip. Admins make people planners, switch accounts off or delete them. "Sign in with Amethyst" works too.

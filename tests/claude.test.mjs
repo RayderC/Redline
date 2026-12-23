@@ -62,7 +62,7 @@ test("speaks the older protocol and the new one", async () => {
 test("only looking is marked read-only, and only deleting is marked as deleting", () => {
   const l = tools.toolList();
   assert.deepEqual(l.filter(t => t.annotations.readOnlyHint).map(t => t.name), ["get_trip", "search_places", "find_along_route"]);
-  assert.deepEqual(l.filter(t => t.annotations.destructiveHint).map(t => t.name), ["remove_stop", "remove_plan"]);
+  assert.deepEqual(l.filter(t => t.annotations.destructiveHint).map(t => t.name), ["remove_stop", "remove_plan", "forget"]);
 });
 
 test("changes the plan, puts stops in order, and explains bad input", async () => {
@@ -95,4 +95,22 @@ test("get_trip leaves out confirmation numbers, phones, personal lists and live 
   const text = (await call("get_trip", {})).content[0].text;
   assert.match(text, /Site 12/);
   assert.doesNotMatch(text, /SECRET|12\.3456/);
+});
+
+test("remembers details about the trip, for admins only", async () => {
+  const { runAction } = await import("../lib/actions.ts");
+  const remembered = async () => JSON.parse((await call("get_trip", {})).content[0].text).remembered;
+  const { id } = JSON.parse((await call("remember", { text: "12 people might come" })).content[0].text);
+  await call("update_memory", { id, text: "12 people might come, plus 2 kids" });
+  assert.deepEqual(await remembered(), [{ id, text: "12 people might come, plus 2 kids" }]);
+  // Not for planners or the public, to read or to write.
+  assert.deepEqual(trips.loadTrip(T, joe).facts, []);
+  assert.deepEqual(trips.loadTrip(T, null).facts, []);
+  for (const [a, b] of [["fact.add", { text: "x" }], ["fact.update", { id, text: "x" }], ["fact.delete", { id }]]) assert.throws(() => runAction(T, joe, a, b), /Only an admin/);
+  assert.ok((await call("remember", { text: "x".repeat(501) })).isError);
+  // Another trip's details stay with that trip.
+  const other = trips.tripById(Number(db.prepare("INSERT INTO trips (name, status) VALUES ('Old', 'past')").run().lastInsertRowid));
+  assert.throws(() => runAction(other, admin, "fact.delete", { id }), /isn't on this trip/);
+  await call("forget", { id });
+  assert.deepEqual(await remembered(), []);
 });
