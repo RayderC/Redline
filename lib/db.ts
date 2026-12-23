@@ -309,6 +309,16 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE stops ADD COLUMN fun INTEGER;
   `,
+  // 8: each admin's key for planning in Claude's own app. Only its hash is kept.
+  `
+  CREATE TABLE claude_keys (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    hash TEXT UNIQUE NOT NULL,
+    hint TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    used_at TEXT
+  );
+  `,
 ];
 
 /** Opens the database and brings its tables up to date. */

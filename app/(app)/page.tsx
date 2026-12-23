@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
 import OfflineSave from "@/app/components/OfflineSave";
@@ -13,7 +13,8 @@ import PlaceSearch, { type Place } from "@/app/components/PlaceSearch";
 import TripMap, { type MapPoint } from "@/app/components/TripMap";
 import TripSettings from "@/app/components/TripSettings";
 import { useLoadedTrip } from "@/app/components/TripContext";
-import { ErrorLine, fmtRange, useMoney, useRun } from "@/app/components/ui";
+import { ErrorLine, fmtRange, noFill, useMoney, useRun } from "@/app/components/ui";
+import { BRANDS, cleanBrands, isBrandKind, sameBrand, type BrandKind } from "@/lib/brands";
 import { bestSpot, carStats, fmtMiles, fmtMinutes } from "@/lib/calc";
 import { siteOn, STOP_KINDS, type StopKind } from "@/lib/types";
 
@@ -179,33 +180,68 @@ const FINDS = [
 ] as const;
 interface Found { id: string; name: string; address: string; note: string; lat: number; lng: number; kind: string }
 
+type FindId = (typeof FINDS)[number]["id"];
+type Stretch = { line: [number, number][]; label: string };
+type Picks = Record<BrandKind, string[]>;
+
+/** The brands this device looks for: picked once, used every time. */
+function loadPicks(): Picks {
+  try {
+    const d = JSON.parse(localStorage.getItem("redline-brands") ?? "{}");
+    return { gas: cleanBrands(d?.gas), food: cleanBrands(d?.food) };
+  } catch { return { gas: [], food: [] }; }
+}
+const orList = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`);
+
 function useFinder(line: [number, number][] | null) {
-  const [kind, setKind] = useState<(typeof FINDS)[number]["id"] | null>(null);
+  const [kind, setKind] = useState<FindId | null>(null);
   const [finds, setFinds] = useState<Found[]>([]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [picks, setPicks] = useState<Picks>(loadPicks);
   const view = useRef<[number, number, number, number] | null>(null);
   const setView = useCallback((b: [number, number, number, number]) => { view.current = b; }, []);
-  const run = useCallback(async (k: (typeof FINDS)[number]["id"] | null, stretch?: { line: [number, number][]; label: string }) => {
-    setKind(k); setFinds([]); setStatus("");
+  const stretchRef = useRef<Stretch | undefined>(undefined);
+  const latest = useRef(0);     // only the newest search counts
+  const soon = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (soon.current) clearTimeout(soon.current); }, []);
+
+  const search = useCallback(async (k: FindId | null, brands: string[], stretch?: Stretch) => {
+    const mine = ++latest.current;
+    if (soon.current) { clearTimeout(soon.current); soon.current = null; }
+    stretchRef.current = stretch;
+    setKind(k); setFinds([]); setStatus(""); setBusy(false);
     const use = stretch?.line ?? line;
     if (!k || !use || use.length < 2) return;
     const meta = FINDS.find(f => f.id === k)!;
+    const noun = brands.length ? orList(brands) : meta.noun;
     const where = stretch ? `between ${stretch.label}` : `along the route${view.current ? " in view" : ""}`;
-    setBusy(true); setStatus(`Looking for ${meta.noun} ${where}…`);
+    setBusy(true); setStatus(`Looking for ${noun} ${where}…`);
     try {
-      const r = await fetch("/api/trip/nearby", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: k, line: use, view: stretch ? null : view.current }) });
+      const r = await fetch("/api/trip/nearby", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: k, line: use, view: stretch ? null : view.current, brands }) });
       const d = await r.json().catch(() => null);
+      if (mine !== latest.current) return;
       if (!r.ok) { setStatus(d?.message || "That search didn't work."); return; }
       setFinds(d.finds);
+      const n = `${d.finds.length}${d.more ? "+" : ""}`;
       setStatus(d.finds.length
-        ? `${d.finds.length}${d.more ? "+" : ""} ${meta.noun} ${where}. Tap one on the map to add it.${d.more ? " Zoom in for more." : ""}`
-        : `No ${meta.noun} found ${where}.${stretch ? "" : " Zoom out and try again."}`);
-    } catch { setStatus("Couldn't reach the server."); }
-    finally { setBusy(false); }
+        ? `${brands.length ? `Found ${n}: ${orList(brands)},` : `${n} ${meta.noun}`} ${where}. Tap one on the map to add it.${d.more ? " Zoom in for more." : ""}`
+        : `No ${noun} found ${where}.${stretch ? "" : " Zoom out and try again."}`);
+    } catch { if (mine === latest.current) setStatus("Couldn't reach the server."); }
+    finally { if (mine === latest.current) setBusy(false); }
   }, [line]);
+
+  const run = useCallback((k: FindId | null, stretch?: Stretch) => search(k, isBrandKind(k) ? picks[k] : [], stretch), [search, picks]);
+  /** Changes which brands to look for, remembers it, and searches again once you've stopped tapping. */
+  const setBrands = (k: BrandKind, list: string[]) => {
+    const next = { ...picks, [k]: cleanBrands(list) };
+    setPicks(next);
+    try { localStorage.setItem("redline-brands", JSON.stringify(next)); } catch { /* private mode */ }
+    if (soon.current) clearTimeout(soon.current);
+    soon.current = setTimeout(() => search(k, next[k], stretchRef.current), 900);
+  };
   const emoji = FINDS.find(f => f.id === kind)?.emoji;
-  return { kind, finds, status, busy, run, setView, emoji };
+  return { kind, finds, status, busy, run, setView, emoji, picks, setBrands };
 }
 
 function FindAlong({ finder }: { finder: ReturnType<typeof useFinder> }) {
@@ -218,7 +254,36 @@ function FindAlong({ finder }: { finder: ReturnType<typeof useFinder> }) {
             onClick={() => finder.run(finder.kind === f.id ? null : f.id)}>{f.emoji} {f.label}</button>
         ))}
       </div>
+      {isBrandKind(finder.kind) && <BrandPicker key={finder.kind} kind={finder.kind} picked={finder.picks[finder.kind]} onChange={list => finder.setBrands(finder.kind as BrandKind, list)} />}
       {finder.status && <p className="find-status" role="status">{finder.status}{finder.kind && !finder.busy && <> <button type="button" className="text-link" style={{ background: "none", border: 0, padding: 0, cursor: "pointer" }} onClick={() => finder.run(null)}>Clear</button></>}</p>}
     </>
+  );
+}
+
+/** Which gas stations or restaurants to show. Nothing picked shows them all. */
+function BrandPicker({ kind, picked, onChange }: { kind: BrandKind; picked: string[]; onChange: (list: string[]) => void }) {
+  const [more, setMore] = useState(false);
+  const [other, setOther] = useState("");
+  const { names, shown } = BRANDS[kind];
+  const on = (n: string) => picked.some(p => sameBrand(p, n));
+  const typed = picked.filter(p => !names.some(n => sameBrand(n, p)));
+  const list = [...names.filter((n, i) => more || i < shown || on(n)), ...typed];
+  const add = () => { if (cleanBrands([other]).length) onChange([...picked, names.find(n => sameBrand(n, other)) ?? other]); setOther(""); };
+  return (
+    <div className="find-brands" role="group" aria-label={kind === "gas" ? "Which gas stations" : "Which places to eat"}>
+      <span className="find-label">Only:</span>
+      <button type="button" aria-pressed={!picked.length} className={`filter-chip${picked.length ? "" : " filter-chip--active"}`} onClick={() => onChange([])}>All</button>
+      {list.map(n => (
+        <button key={n} type="button" aria-pressed={on(n)} className={`filter-chip${on(n) ? " filter-chip--active" : ""}`}
+          onClick={() => onChange(on(n) ? picked.filter(p => !sameBrand(p, n)) : [...picked, n])}>{n}</button>
+      ))}
+      <button type="button" className="filter-chip" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Less" : "More…"}</button>
+      {more && (
+        <span className="find-other">
+          <input className="form-input" {...noFill} value={other} maxLength={40} placeholder="Another name" aria-label="Another name" onChange={e => setOther(e.target.value)} onKeyDown={e => { if (e.key === "Enter") add(); }} />
+          <button type="button" className="btn btn-secondary btn-sm" disabled={!other.trim()} onClick={add}>Add</button>
+        </span>
+      )}
+    </div>
   );
 }

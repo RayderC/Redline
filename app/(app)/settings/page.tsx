@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import ClaudeCard from "@/app/components/ClaudeCard";
 import NotificationsCard from "@/app/components/NotificationsCard";
 import { SignInsCard } from "@/app/components/OpsCards";
 import { useTrip } from "@/app/components/TripContext";
@@ -41,6 +42,7 @@ export default function SettingsPage() {
       {msg && (msg.ok ? <p className="settings-hint" role="status" style={{ marginBottom: 12 }}>{msg.text}</p> : <ErrorLine err={msg.text} />)}
 
       {state && siteOn(state.trip, "notify") && <NotificationsCard />}
+      {me.isAdmin && <ClaudeCard />}
 
       <div className="card" style={{ marginBottom: 20 }}>
         <h2 className="section-title">Your name</h2>

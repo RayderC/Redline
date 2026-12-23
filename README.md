@@ -8,6 +8,8 @@ Plan a road trip together, on your own server.
 - **Cars**: everyone brings a car; each gets a name, an owner, a driver and passengers, a drawing (from a Charger to an RV) in any color, a gas estimate, and a spot on the scoreboard (first to each stop, top speed, best MPG). **Fewest gas stops** plans fill-ups around the car with the shortest range. Opt-in **live location** shows where the cars are (members only). With Redline open the screen stays on; to share with the phone locked, connect the free OwnTracks app from the Cars page.
 - **Group radio**: share one Spotify Jam link with the whole convoy.
 - **Bookings & campsites**, **costs** split between people with "who owes whom", **checklists**, and an **ideas** board with votes.
+- **Find along the route**: gas, food, campgrounds and rest areas near the drive. Gas and food can be kept to the brands you like, and each device remembers them.
+- **Plan with Claude**: admins can connect Claude's own app (Settings) to read and change the trip in a chat, on their own Claude plan.
 - **Live**: changes show up on everyone's screen within a second or two.
 - **Public plan**: anyone can view the map, stops, timeline and cars without an account. Costs, lists, ideas, bookings and locations are members only.
 - **Open sign-up**: anyone can make an account and joins the current trip. Admins make people planners, switch accounts off or delete them. "Sign in with Amethyst" works too.

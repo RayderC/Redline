@@ -1,5 +1,6 @@
 // "Find along the route": gas stations, campgrounds, food and rest areas near the driving line, from
 // OpenStreetMap through the free Overpass service. Calls go from this server with nothing about who's asking.
+import { brandPattern } from "./brands";
 import { haversineKm } from "./geo";
 
 const UA = "Redline-trip-planner/0.1 (self-hosted)";
@@ -17,6 +18,8 @@ export interface Find { id: string; name: string; address: string; lat: number; 
 
 type Pt = [number, number];
 const MAX_RESULTS = 250;
+/** Looking for certain brands: worth a slightly longer detour, about 3 miles. */
+const BRAND_RADIUS = 5000;
 
 /** A few points along the line, at least `stepKm` apart, at most 120 of them: enough for "near the route". */
 export function thinLine(line: Pt[], maxPoints = 120): Pt[] {
@@ -100,21 +103,29 @@ async function askOverpass(query: string): Promise<OsmEl[]> {
 
 const cache = new Map<string, { at: number; data: { finds: Find[]; more: boolean } }>();
 
-/** What's near the line. `view` (west, south, east, north) keeps it to the part of the map on screen. */
-export async function findAlong(kind: FindKind, line: Pt[], view?: [number, number, number, number]): Promise<{ finds: Find[]; more: boolean }> {
+/**
+ * What's near the line. `view` (west, south, east, north) keeps it to the part of the map on screen, and `brands`
+ * to places with one of those names.
+ */
+export async function findAlong(kind: FindKind, line: Pt[], view?: [number, number, number, number], brands: string[] = []): Promise<{ finds: Find[]; more: boolean }> {
   const k = FIND_KINDS[kind];
+  const radius = brands.length ? BRAND_RADIUS : k.radius;
+  const pattern = brands.length ? brandPattern(brands) : "";
+  const wanted = pattern ? new RegExp(pattern, "i") : null;
   const inView = (p: Pt) => !view || (p[1] >= view[0] && p[0] >= view[1] && p[1] <= view[2] && p[0] <= view[3]);
   let pts = line.filter(inView);
   if (pts.length < 2) pts = line;
   pts = thinLine(pts);
-  const key = `${kind}:${pts.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(";")}:${view?.map(v => v.toFixed(2)).join(",") ?? ""}`;
+  const key = `${kind}:${pts.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(";")}:${view?.map(v => v.toFixed(2)).join(",") ?? ""}:${pattern}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 3_600_000) return hit.data;
 
   // Small boxes along the line are quick for the server (a search around a long line isn't); the exact distance
   // check happens here afterwards.
-  const boxes = segmentBoxes(pts, k.radius / 1000);
-  const query = `[out:json][timeout:25];(${boxes.flatMap(bx => k.tags.map(t => `${t}(${bx});`)).join("")});out center ${MAX_RESULTS * 4};`;
+  const boxes = segmentBoxes(pts, radius / 1000);
+  // The names are checked by the map service, so a rare brand is never crowded out by everything else.
+  const only = pattern ? `[~"^(brand|name|operator)$"~"${pattern}",i]` : "";
+  const query = `[out:json][timeout:25];(${boxes.flatMap(bx => k.tags.map(t => `${t}${only}(${bx});`)).join("")});out center ${MAX_RESULTS * 4};`;
   const els = await askOverpass(query);
 
   const seen = new Set<string>();
@@ -123,8 +134,9 @@ export async function findAlong(kind: FindKind, line: Pt[], view?: [number, numb
     const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon;
     if (lat == null || lng == null) continue;
     const t = e.tags ?? {};
+    if (wanted && ![t.brand, t.name, t.operator].some(n => n && wanted.test(n))) continue;
     const toilets = t.amenity === "toilets";
-    const name = t.name || t.brand || t.operator || (toilets ? "Public toilets" : kind === "rest" ? "Rest area" : k.label.replace(/s$/, ""));
+    const name = t.name || t.brand || t.operator || (toilets ? "Public toilets" : { gas: "Gas station", camp: "Campground", food: "Place to eat", rest: "Rest area" }[kind]);
     const where = `${name}|${lat.toFixed(3)},${lng.toFixed(3)}`;
     if (seen.has(where)) continue;
     seen.add(where);
@@ -141,7 +153,7 @@ export async function findAlong(kind: FindKind, line: Pt[], view?: [number, numb
     ].filter(Boolean).join(" · ");
     finds.push({ id: `${e.type[0]}${e.id}`, name: name.slice(0, 120), address, lat, lng, kind: k.kind, note });
   }
-  finds = finds.filter(f => inView([f.lat, f.lng]) && kmFromLine(pts, [f.lat, f.lng]) <= k.radius / 1000);
+  finds = finds.filter(f => inView([f.lat, f.lng]) && kmFromLine(pts, [f.lat, f.lng]) <= radius / 1000);
   const more = finds.length > MAX_RESULTS;
   if (more) {
     // Too many to show: keep an even spread along the route rather than whichever came first.
