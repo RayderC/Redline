@@ -168,12 +168,24 @@ export function convoy(cars: Car[], members: Member[], locations: LiveLocation[]
 
 // ---------- leaderboard ----------
 
+export interface BoardRow {
+  car_id: number;
+  /** Stops it got to before the others. */
+  first: number;
+  /** Top speed, metres per second. 0: none seen yet. */
+  speed: number;
+  /** Litres per 100 km: lower is better. */
+  economy: number;
+  people: number;
+  /** Gas for the whole trip, in dollars. */
+  cost: number;
+}
+export type BoardColumn = "first" | "speed" | "economy" | "people" | "cost";
 export interface Board {
-  /** Stops each car got to first, most first. */
-  wins: { car_id: number; stops: number }[];
-  bestMpg: number | null; cheapest: number | null; party: number | null;
-  /** Cars with a top speed (metres per second), fastest first. */
-  speeds: { car_id: number; speed: number }[];
+  /** One row per car: most stops reached first, then top speed, then the cheapest on gas. */
+  rows: BoardRow[];
+  /** Which cars lead each column. Empty when there's nothing to compare, or every car is level. */
+  best: Record<BoardColumn, number[]>;
   /** Each stop someone reached: who got there first. */
   firsts: { stop_id: number; car_id: number; at: string }[];
 }
@@ -183,17 +195,20 @@ export function leaderboard(cars: Car[], members: Member[], arrivals: Arrival[],
   for (const a of arrivals) { const f = firsts.get(a.stop_id); if (!f || a.at < f.at) firsts.set(a.stop_id, a); }
   const count = new Map<number, number>();
   for (const f of firsts.values()) count.set(f.car_id, (count.get(f.car_id) ?? 0) + 1);
-  const wins = cars.map(c => ({ car_id: c.id, stops: count.get(c.id) ?? 0 })).sort((a, b) => b.stops - a.stops);
   const stats = carStats(cars, members, routeKm, trip);
-  const top = <T,>(list: T[], score: (x: T) => number, id: (x: T) => number) => (list.length < 2 ? null : id([...list].sort((a, b) => score(a) - score(b))[0]));
-  const gas = cars.filter(c => c.economy > 0);
-  const crowded = stats.filter(s => s.people.length > 0);
+  const rows: BoardRow[] = cars.map((c, i) => ({
+    car_id: c.id, first: count.get(c.id) ?? 0, speed: c.top_speed ?? 0, economy: c.economy, people: stats[i].people.length, cost: stats[i].cost,
+  })).sort((a, b) => b.first - a.first || b.speed - a.speed || a.cost - b.cost);
+  const lead = (k: BoardColumn, low = false) => {
+    const known = rows.filter(r => r[k] > 0);
+    const top = (low ? Math.min : Math.max)(...known.map(r => r[k]));
+    const ids = known.filter(r => r[k] === top).map(r => r.car_id);
+    // For gas and MPG a car with no number is unknown, not worse; for the rest it's simply behind.
+    return ids.length === (low ? known : rows).length ? [] : ids;
+  };
   return {
-    wins,
-    bestMpg: top(gas, c => c.economy, c => c.id),
-    cheapest: top(crowded, s => s.cost, s => s.car_id),
-    party: crowded.length < 2 ? null : [...crowded].sort((a, b) => b.people.length - a.people.length)[0].car_id,
-    speeds: cars.filter(c => (c.top_speed ?? 0) > 0).map(c => ({ car_id: c.id, speed: c.top_speed! })).sort((a, b) => b.speed - a.speed),
+    rows,
+    best: { first: lead("first"), speed: lead("speed"), economy: lead("economy", true), people: lead("people"), cost: lead("cost", true) },
     firsts: [...firsts.values()].map(f => ({ stop_id: f.stop_id, car_id: f.car_id, at: f.at })),
   };
 }

@@ -82,7 +82,7 @@ export const SITE_FEATURES = [
   { id: "ideas", group: "Pages", label: "Ideas", hint: "Suggestions and votes." },
   { id: "photos", group: "Pages", label: "Photos & recap", hint: "Photos at each stop, and the recap page." },
   { id: "trips", group: "Pages", label: "All trips", hint: "Past trips. Off: only the current trip can be opened." },
-  { id: "board", group: "Map and cars", label: "Leaderboard & scoreboard", hint: "First to each stop, top speed, cheapest car." },
+  { id: "board", group: "Map and cars", label: "Leaderboard", hint: "First to each stop, top speed, MPG, people and gas." },
   { id: "convoy", group: "Map and cars", label: "Convoy", hint: "How far apart the cars are." },
   { id: "range", group: "Map and cars", label: "Gas range", hint: "Stretches too long for a tank." },
   { id: "gasplan", group: "Map and cars", label: "Fewest gas stops", hint: "Where to fill up." },

@@ -10,7 +10,7 @@ import { useLoadedTrip } from "@/app/components/TripContext";
 import { Empty, ErrorLine, Field, nameOf, noFill, PageHead, useMoney, useRun } from "@/app/components/ui";
 import { LeaderboardCard } from "@/app/components/TripExtras";
 import { carPeople, carStats, fmtMiles, L_PER_GAL, l100ToMpg, mpgToL100, perLToGal } from "@/lib/calc";
-import { rangeKm } from "@/lib/extras";
+import { leaderboard, rangeKm } from "@/lib/extras";
 import { CAR_ICONS, carIcon } from "@/lib/carIcons";
 import { featureOn, siteOn, tripFeatureOn } from "@/lib/types";
 import type { Car, Fuel, Trip } from "@/lib/types";
@@ -21,7 +21,7 @@ const GROUPS = [...new Set(CAR_ICONS.map(c => c.group))];
 /** Tank sizes are for the range warnings and the gas planner: wanted while either is on. */
 const usesTank = (t: Trip) => tripFeatureOn(t, "range") && (siteOn(t, "range") || siteOn(t, "gasplan"));
 
-/** The cars: who's in which, each one's gas estimate, a scoreboard, and live location sharing. */
+/** The cars: who's in which, each one's gas estimate, the leaderboard, and live location sharing. */
 export default function CarsPage() {
   const { state, route, act, me } = useLoadedTrip();
   const { perms, cars, members, trip } = state;
@@ -34,11 +34,8 @@ export default function CarsPage() {
   const unseated = members.filter(m => m.car_id == null && !cars.some(c => c.driver_id === m.user_id));
   const canEdit = (c: Car) => perms.admin || c.owner_id === me?.id || c.driver_id === me?.id;
 
-  // Ranks: least gas money for the whole car, and the most people. Gas is never split between people here.
-  const ranked = [...stats].filter(s => s.people.length).sort((a, b) => a.cost - b.cost);
-  const cheapest = ranked[0]?.car_id;
-  const board = featureOn(trip, "board");
-  const fullest = [...stats].sort((a, b) => b.people.length - a.people.length)[0];
+  // The badges come from the leaderboard, so the two always agree.
+  const best = useMemo(() => (featureOn(trip, "board") ? leaderboard(cars, members, [], route?.km ?? 0, trip).best : null), [cars, members, route?.km, trip]);
 
   return (
     <div className="page">
@@ -68,8 +65,8 @@ export default function CarsPage() {
                     <p className="settings-hint">{c.model || "Car"} · {Math.round(l100ToMpg(c.economy))} MPG{c.fuel !== "gas" ? ` · ${c.fuel}` : ""}{usesTank(trip) && rangeKm(c) > 0 ? ` · ${fmtMiles(rangeKm(c))} range` : ""}</p>
                   </div>
                   <div className="car-badges">
-                    {board && c.id === cheapest && cars.length > 1 && <span className="badge badge-green" title="Cheapest on gas">💰 cheapest</span>}
-                    {board && fullest && c.id === fullest.car_id && fullest.people.length > 1 && cars.length > 1 && <span className="badge badge-purple" title="Most people">🎉 party car</span>}
+                    {best?.cost.includes(c.id) && <span className="badge badge-green" title="Cheapest on gas">💰 cheapest</span>}
+                    {best?.people.includes(c.id) && people.length > 1 && <span className="badge badge-purple" title="Most people">🎉 party car</span>}
                   </div>
                 </div>
                 <div className="car-people">
@@ -95,32 +92,7 @@ export default function CarsPage() {
         </div>
       )}
 
-      {board && stats.length > 1 && (
-        <div className="card" style={{ marginTop: 20 }}>
-          <h2 className="section-title">Scoreboard</h2>
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead><tr><th>Car</th><th>People</th><th>Fuel</th><th>Gas</th></tr></thead>
-              <tbody>
-                {[...stats].sort((a, b) => a.cost - b.cost).map((s, i) => {
-                  const c = cars.find(x => x.id === s.car_id)!;
-                  return (
-                    <tr key={s.car_id}>
-                      <td>{i === 0 ? "🏆 " : ""}<CarName car={c} /></td>
-                      <td>{s.people.length}</td>
-                      <td>{s.amount} gal</td>
-                      <td><b>{money(s.cost)}</b></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <p className="settings-hint" style={{ marginTop: 8 }}>Estimates from each car&apos;s fuel use and the trip&apos;s prices ({money(perLToGal(trip.fuel_price))}/gal gas, {money(perLToGal(trip.diesel_price))}/gal diesel).{siteOn(trip, "costs") && " Log what you really spend under Costs."}</p>
-        </div>
-      )}
-
-      <LeaderboardCard showFirsts />
+      <LeaderboardCard />
 
       {perms.member && unseated.length > 0 && cars.length > 0 && (
         <div className="card" style={{ marginTop: 20 }}>

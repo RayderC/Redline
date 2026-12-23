@@ -44,7 +44,7 @@ export default function RecapPage() {
         </div>
       )}
 
-      <LeaderboardCard showFirsts />
+      <LeaderboardCard />
 
       <h2 className="section-title" style={{ marginTop: 24 }}>Stop by stop</h2>
       {!photos.length && <p className="settings-hint">No photos yet. {perms.member ? "Add them from here or from any stop on the map, during or after the trip." : ""}</p>}

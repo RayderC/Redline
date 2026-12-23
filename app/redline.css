@@ -340,14 +340,18 @@ td.neg { color: var(--primary-light); }
 .convoy-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
 .convoy-list p { margin: 2px 0 0; }
 .convoy-gap { font-size: 12.5px; color: #22d3ee; }
-.board-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
-.board-list li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.03); }
-.board-rank { width: 26px; text-align: center; }
-.board-score { margin-left: auto; font-weight: 700; color: #c084fc; }
-.award-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
-.award { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px; border-radius: 10px; background: rgba(34, 211, 238, 0.06); border: 1px solid rgba(34, 211, 238, 0.2); text-align: center; font-size: 13px; }
-.award span:last-child { font-size: 11.5px; color: var(--text-muted, #94a3b8); text-transform: uppercase; letter-spacing: .04em; }
-.award-emoji { font-size: 20px; }
+.board-table th, .board-table td { white-space: nowrap; }
+.board-best { font-weight: 700; color: #c084fc !important; }
+/* Phones: a block per car, each number with its label, so nothing is off to the side. */
+@media (max-width: 640px) {
+  .board-table thead { display: none; }
+  .board-table tbody { display: block; }
+  .board-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .board-table tr:last-child { border-bottom: 0; }
+  .board-table td { padding: 0; border: 0; }
+  .board-table td:first-child { grid-column: 1 / -1; font-weight: 700; white-space: normal; }
+  .board-table td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 400; color: var(--text-muted); }
+}
 .board-firsts { margin: 12px 0 0; padding-left: 18px; font-size: 13px; display: grid; gap: 3px; }
 .photo-strip { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0; scrollbar-width: thin; }
 .photo-thumb { flex: 0 0 auto; width: 84px; height: 84px; border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,.1); padding: 0; cursor: pointer; background: #111; }

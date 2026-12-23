@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { fmtMiles, fmtMinutes } from "@/lib/calc";
-import { convoy, leaderboard, lineBetween, rangeChecks } from "@/lib/extras";
+import { fmtMiles, fmtMinutes, fmtMoney, l100ToMpg, perLToGal } from "@/lib/calc";
+import { convoy, leaderboard, lineBetween, rangeChecks, type BoardColumn, type BoardRow } from "@/lib/extras";
 import { featureOn } from "@/lib/types";
 import { CarName } from "./CarIcon";
 import Fold from "./Fold";
@@ -84,59 +84,54 @@ export function ConvoyCard() {
   );
 }
 
-/** Who got to each stop first, top speeds, best MPG, cheapest and the party car. */
-export function LeaderboardCard({ showFirsts = false }: { showFirsts?: boolean }) {
+/** Every car side by side: stops reached first, top speed, MPG, people and gas, with a trophy on the best of each. */
+export function LeaderboardCard() {
   const { state, route } = useLoadedTrip();
-  const { trip, cars, members, arrivals, stops } = state;
+  const { trip, cars, members, arrivals, stops, perms } = state;
   if (!featureOn(trip, "board") || cars.length < 2) return null;
   const b = leaderboard(cars, members, arrivals, route?.km ?? 0, trip);
-  const car = (id: number | null) => cars.find(c => c.id === id);
-  const awards = [
-    { label: "Best MPG", emoji: "⛽", c: car(b.bestMpg) },
-    { label: "Cheapest on gas", emoji: "💰", c: car(b.cheapest) },
-    { label: "Party car", emoji: "🎉", c: car(b.party) },
-  ].filter(a => a.c);
-  const anyWins = b.wins.some(w => w.stops > 0);
+  const car = (id: number) => cars.find(c => c.id === id);
+  const cols: { id: BoardColumn; label: string; show: (r: BoardRow) => string }[] = [
+    // Where the cars have been and how fast is for people on the trip.
+    ...(perms.member ? [
+      { id: "first" as const, label: "First there", show: (r: BoardRow) => (r.first ? `${r.first} stop${r.first === 1 ? "" : "s"}` : "—") },
+      { id: "speed" as const, label: "Top speed", show: (r: BoardRow) => (r.speed ? `${Math.round(r.speed * 2.23694)} mph` : "—") },
+    ] : []),
+    { id: "economy", label: "MPG", show: r => (r.economy ? String(Math.round(l100ToMpg(r.economy))) : "—") },
+    { id: "people", label: "People", show: r => String(r.people) },
+    { id: "cost", label: "Gas", show: r => (r.cost ? fmtMoney(r.cost) : "—") },
+  ];
+  const waiting = perms.member && !b.rows.some(r => r.first || r.speed);
   return (
     <div className="card" style={{ marginTop: 20 }}>
       <h2 className="section-title">🏆 Leaderboard</h2>
-      {state.perms.member && (
+      <div className="table-wrap">
+        <table className="data-table board-table">
+          <thead><tr><th>Car</th>{cols.map(c => <th key={c.id}>{c.label}</th>)}</tr></thead>
+          <tbody>
+            {b.rows.map(r => (
+              <tr key={r.car_id}>
+                <td><CarName car={car(r.car_id)!} /></td>
+                {cols.map(c => { const top = b.best[c.id].includes(r.car_id); return <td key={c.id} data-label={c.label} className={top ? "board-best" : undefined}>{c.show(r)}{top && <span role="img" aria-label="best"> 🏆</span>}</td>; })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="settings-hint" style={{ marginTop: 8 }}>
+        Gas is an estimate for the whole trip at {fmtMoney(perLToGal(trip.fuel_price))}/gal{cars.some(c => c.fuel === "diesel") ? ` (diesel ${fmtMoney(perLToGal(trip.diesel_price))})` : ""}.
+        {waiting && " First there and top speed fill in while someone in the car shares their live location."}
+      </p>
+      {b.firsts.length > 0 && (
         <>
-          <p className="form-label" style={{ marginBottom: 6 }}>Most stops reached first</p>
-          {anyWins ? (
-            <ol className="board-list">
-              {b.wins.map(w => { const c = car(w.car_id)!; const rank = b.wins.findIndex(x => x.stops === w.stops); return (
-                <li key={w.car_id}><span className="board-rank">{["🥇", "🥈", "🥉"][rank] ?? `${rank + 1}.`}</span> <CarName car={c} /><span className="board-score">{w.stops} stop{w.stops === 1 ? "" : "s"}</span></li>
-              ); })}
-            </ol>
-          ) : <p className="settings-hint">Nobody&apos;s reached a stop yet. With live location on, Redline notes which car gets to each stop first.</p>}
+          <p className="form-label" style={{ margin: "14px 0 6px" }}>First to arrive</p>
+          <ul className="board-firsts">
+            {stops.filter(s => b.firsts.some(f => f.stop_id === s.id)).map(s => {
+              const f = b.firsts.find(x => x.stop_id === s.id)!; const c = car(f.car_id);
+              return <li key={s.id}>{s.name}: <b>{c ? <CarName car={c} /> : "?"}</b> <span className="settings-hint">{new Date(f.at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}</span></li>;
+            })}
+          </ul>
         </>
-      )}
-      {state.perms.member && (
-        <>
-          <p className="form-label" style={{ margin: "14px 0 6px" }}>Top speed</p>
-          {b.speeds.length > 0 ? (
-            <ol className="board-list">
-              {b.speeds.map((x, i) => { const c = car(x.car_id)!; return (
-                <li key={x.car_id}><span className="board-rank">{["🥇", "🥈", "🥉"][i] ?? `${i + 1}.`}</span> <CarName car={c} /><span className="board-score">{Math.round(x.speed * 2.23694)} mph</span></li>
-              ); })}
-            </ol>
-          ) : <p className="settings-hint">No speeds yet. They come from live location while someone in the car is sharing.</p>}
-        </>
-      )}
-      {awards.length > 0 && (
-        <div className="award-row">
-          {awards.map(a => <div key={a.label} className="award"><span className="award-emoji">{a.emoji}</span><b><CarName car={a.c!} /></b><span>{a.label}</span></div>)}
-        </div>
-      )}
-      {showFirsts && b.firsts.length > 0 && <p className="form-label" style={{ margin: "14px 0 6px" }}>First to arrive</p>}
-      {showFirsts && b.firsts.length > 0 && (
-        <ul className="board-firsts">
-          {stops.filter(s => b.firsts.some(f => f.stop_id === s.id)).map(s => {
-            const f = b.firsts.find(x => x.stop_id === s.id)!; const c = car(f.car_id);
-            return <li key={s.id}>{s.name}: <b>{c ? <CarName car={c} /> : "?"}</b> <span className="settings-hint">{new Date(f.at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}</span></li>;
-          })}
-        </ul>
       )}
     </div>
   );

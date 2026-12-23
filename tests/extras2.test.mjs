@@ -37,7 +37,7 @@ test("convoy: order, next stop and the gap between cars", () => {
   assert.ok(Math.abs(c[1].toNextMin - 45) < 2);       // 55 km at 111 km / 90 min
 });
 
-test("leaderboard: first to each stop, best MPG, party car", () => {
+test("leaderboard: one row per car, and who leads each column", () => {
   const members = [{ user_id: 1, name: "a", role: "member", car_id: 1 }, { user_id: 2, name: "b", role: "member", car_id: 1 }, { user_id: 3, name: "c", role: "member", car_id: 2 }];
   const arrivals = [
     { stop_id: 2, car_id: 1, at: "2027-07-02T10:00:00Z" }, { stop_id: 2, car_id: 2, at: "2027-07-02T10:05:00Z" },
@@ -45,9 +45,14 @@ test("leaderboard: first to each stop, best MPG, party car", () => {
     { stop_id: 4, car_id: 2, at: "2027-07-02T14:00:00Z" },
   ];
   const b = leaderboard([car(1, { economy: 12, top_speed: 31 }), car(2, { economy: 7, top_speed: 33 }), car(3)], members, arrivals, 333, { fuel_price: 1, diesel_price: 1 });
-  assert.deepEqual(b.wins, [{ car_id: 2, stops: 2 }, { car_id: 1, stops: 1 }, { car_id: 3, stops: 0 }]);
-  assert.deepEqual(b.speeds, [{ car_id: 2, speed: 33 }, { car_id: 1, speed: 31 }]);
-  assert.equal(b.bestMpg, 2);
-  assert.equal(b.party, 1);
+  assert.deepEqual(b.rows.map(r => [r.car_id, r.first, r.speed, r.people]), [[2, 2, 33, 1], [1, 1, 31, 2], [3, 0, 0, 0]]);
+  assert.deepEqual(b.best, { first: [2], speed: [2], economy: [2], people: [1], cost: [2] });
   assert.equal(b.firsts.length, 3);
+});
+
+test("leaderboard: no trophies when every car is level, shared ones when some are", () => {
+  const p = { fuel_price: 1, diesel_price: 1 };
+  assert.deepEqual(leaderboard([car(1), car(2)], [], [], 333, p).best, { first: [], speed: [], economy: [], people: [], cost: [] });
+  assert.deepEqual(leaderboard([car(1), car(2), car(3, { economy: 20 })], [], [], 333, p).best.cost, [1, 2]);
+  assert.deepEqual(leaderboard([], [], [], 0, p).rows, []);
 });
