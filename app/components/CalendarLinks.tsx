@@ -22,7 +22,7 @@ export default function CalendarLinks({ trip }: { trip: Trip }) {
       <button type="button" className="btn btn-ghost btn-sm" onClick={async () => { await navigator.clipboard.writeText(url).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
         {copied ? "Link copied" : "Copy the calendar link"}
       </button>
-      {local && <p className="form-hint">Google and Outlook need the site&apos;s public address (like rayder.xyz) to read the calendar. Open Redline there to subscribe.</p>}
+      {local && <p className="form-hint">Google and Outlook need the site&apos;s public address (like example.com) to read the calendar. Open Redline there to subscribe.</p>}
       {trip.calendar_token && <p className="settings-hint">The link is private to people on the trip. It includes bookings and confirmation numbers, so don&apos;t post it publicly.</p>}
     </div>
   );

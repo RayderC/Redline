@@ -6,8 +6,8 @@ import { noticesOn } from "./features";
 import type { Report } from "./types";
 
 // Who's sending, as the push services see it. Apple refuses (403) a made-up address like "@x.invalid", so this is a
-// real one: VAPID_SUBJECT if set (Admin or the container), otherwise the same one ComicOrbit and LunarPage use.
-const DEFAULT_SUBJECT = "mailto:dev@rayder.xyz";
+// real one: VAPID_SUBJECT if set (Admin or the container), otherwise the project's page.
+const DEFAULT_SUBJECT = "https://github.com/RayderC/Redline";
 function vapidSubject(): string {
   const s = (process.env.VAPID_SUBJECT || getSiteConfig().VAPID_SUBJECT || "").trim();
   return /^mailto:[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(s) && !/\.(invalid|local|test|example)$/i.test(s) || /^https:\/\//.test(s) ? s : DEFAULT_SUBJECT;

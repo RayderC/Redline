@@ -28,4 +28,4 @@ services:
     volumes: ["./config:/config"]
 ```
 
-Open it, make the admin account, and start adding stops. The app works on any address (domain, IP, port).
+Open it, make the admin account, and start adding stops. **Create the admin account before you put it on the internet.** Until one exists, whoever opens the site first becomes the admin. The app works on any address (domain, IP, port).
