@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import CarIcon, { CarName } from "@/app/components/CarIcon";
+import CarIcon from "@/app/components/CarIcon";
 import Icon from "@/app/components/Icon";
 import Modal from "@/app/components/Modal";
 import { shareKey } from "@/app/components/LocationSharer";
@@ -9,7 +9,7 @@ import TrackerSetup from "@/app/components/TrackerSetup";
 import { useLoadedTrip } from "@/app/components/TripContext";
 import { Empty, ErrorLine, Field, nameOf, noFill, PageHead, useMoney, useRun } from "@/app/components/ui";
 import { LeaderboardCard } from "@/app/components/TripExtras";
-import { carPeople, carStats, fmtMiles, L_PER_GAL, l100ToMpg, mpgToL100, perLToGal } from "@/lib/calc";
+import { carPeople, carStats, fmtMiles, L_PER_GAL, l100ToMpg, mpgToL100 } from "@/lib/calc";
 import { leaderboard, rangeKm } from "@/lib/extras";
 import { CAR_ICONS, carIcon } from "@/lib/carIcons";
 import { featureOn, siteOn, tripFeatureOn } from "@/lib/types";
