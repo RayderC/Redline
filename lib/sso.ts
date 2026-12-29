@@ -5,7 +5,7 @@ import db, { getSiteConfig, setSiteConfigKey } from "./db";
 import { getApiSession } from "./auth";
 import { recordSignIn } from "./signIns";
 import { siteOff } from "./features";
-import { joinCurrentTrip } from "./trips";
+import { currentTrip, joinCurrentTrip } from "./trips";
 import { accountForPass, amethystOrigin, checkedVia, isGoodSecret, noPassword, originFrom, verifyPass, type SsoAccount, type SsoAccounts, type SsoPass } from "./ssoCore";
 
 export const SSO_APP = "redline";
@@ -42,24 +42,26 @@ export function startSso(req: NextApiRequest, res: NextApiResponse) {
   res.redirect(302, to.toString());
 }
 
-type Row = { id: number; username: string; is_admin: number; amethyst_id: string | null; role_at: number };
-const COLS = "id, username, is_admin, amethyst_id, role_at";
-const asAccount = (r: Row | undefined): SsoAccount | undefined =>
-  r && { id: r.id, username: r.username, role: r.is_admin ? "admin" : "user", ext: r.amethyst_id, roleAt: r.role_at };
+export type Row = { id: number; username: string; is_admin: number; amethyst_id: string | null; role_at: number; self_signup: number; planner: number };
+/** Planner is a role on a trip, so it's read from the current one. */
+export const COLS = `id, username, is_admin, amethyst_id, role_at, self_signup, EXISTS (SELECT 1 FROM trip_members m
+  WHERE m.user_id = users.id AND m.role = 'planner' AND m.trip_id = (SELECT MAX(id) FROM trips WHERE status = 'current')) AS planner`;
+export const asAccount = (r: Row | undefined): SsoAccount | undefined =>
+  r && { id: r.id, username: r.username, role: r.is_admin ? "admin" : r.planner ? "planner" : "user", ext: r.amethyst_id, roleAt: r.role_at, selfMade: !!r.self_signup };
 
 /** Redline's accounts, for the Amethyst sign-in (see accountForPass). */
-const accounts: SsoAccounts = {
+export const accounts: SsoAccounts = {
   app: "Redline",
-  roles: ["user", "admin"],
+  roles: ["user", "planner", "admin"],
   byExt: ext => asAccount(db.prepare(`SELECT ${COLS} FROM users WHERE amethyst_id = ?`).get(ext) as Row | undefined),
   byName: name => asAccount(db.prepare(`SELECT ${COLS} FROM users WHERE LOWER(username) = ?`).get(name.toLowerCase()) as Row | undefined),
-  create(name, role, roleAt) {
-    if (role !== "admin" && siteOff().includes("signup")) throw new Error("New accounts are turned off right now. Ask an admin to add you.");
+  create(name, role, roleAt, byAdmin) {
+    if (!byAdmin && role !== "admin" && siteOff().includes("signup")) throw new Error("New accounts are turned off right now. Ask an admin to add you.");
     const username = name.trim().toLowerCase();
     if (username.length < 2 || username.length > 50 || /\s/.test(username)) throw new Error(`"${username}" won't work as a Redline username.`);
     try {
       const info = db.prepare("INSERT INTO users (username, display_name, password, is_admin, role_at) VALUES (?, ?, ?, ?, ?)").run(username, name.trim(), noPassword(), role === "admin" ? 1 : 0, roleAt);
-      joinCurrentTrip(Number(info.lastInsertRowid));
+      joinCurrentTrip(Number(info.lastInsertRowid), role === "user" ? "member" : "planner");
       return asAccount(db.prepare(`SELECT ${COLS} FROM users WHERE id = ?`).get(info.lastInsertRowid) as Row)!;
     } catch { throw new Error(`There's already a Redline account named "${username}".`); }
   },
@@ -67,8 +69,14 @@ const accounts: SsoAccounts = {
     if (ext) db.prepare("UPDATE users SET amethyst_id = NULL WHERE amethyst_id = ? AND id != ?").run(ext, id);
     db.prepare("UPDATE users SET amethyst_id = ? WHERE id = ?").run(ext, id);
   })(),
-  setRole: (id, role, roleAt) => { db.prepare("UPDATE users SET is_admin = ?, role_at = ? WHERE id = ?").run(role === "admin" ? 1 : 0, roleAt, id); },
-  otherAdmin: id => !!db.prepare("SELECT 1 FROM users WHERE is_admin = 1 AND id != ?").get(id),
+  setRole: (id, role, roleAt) => db.transaction(() => {
+    db.prepare("UPDATE users SET is_admin = ?, role_at = ? WHERE id = ?").run(role === "admin" ? 1 : 0, roleAt, id);
+    // Admins plan too, as when they're made on the Admin page.
+    joinCurrentTrip(id);
+    const trip = currentTrip();
+    if (trip) db.prepare("UPDATE trip_members SET role = ? WHERE trip_id = ? AND user_id = ?").run(role === "user" ? "member" : "planner", trip.id, id);
+  })(),
+  otherAdmin: id => !!db.prepare("SELECT 1 FROM users WHERE is_admin = 1 AND disabled = 0 AND id != ?").get(id),
 };
 
 export async function finishSso(req: NextApiRequest, res: NextApiResponse) {

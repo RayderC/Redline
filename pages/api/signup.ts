@@ -38,7 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const hash = bcrypt.hashSync(password, 10);
   let id: number;
   try {
-    id = Number(db.prepare("INSERT INTO users (username, display_name, password) VALUES (?, ?, ?)").run(clean, display || clean, hash).lastInsertRowid);
+    id = Number(db.prepare("INSERT INTO users (username, display_name, password, self_signup) VALUES (?, ?, ?, 1)").run(clean, display || clean, hash).lastInsertRowid);
   } catch {
     return res.status(400).json({ message: "That username is taken" });
   }

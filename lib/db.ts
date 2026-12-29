@@ -330,6 +330,12 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_facts_trip ON facts(trip_id);
   `,
+  // Accounts people made themselves on the sign-up page. Their names were picked by whoever signed up, so Amethyst
+  // doesn't link them by name alone. For the ones already here there's no telling, so all unlinked ones count.
+  `
+  ALTER TABLE users ADD COLUMN self_signup INTEGER NOT NULL DEFAULT 0;
+  UPDATE users SET self_signup = 1 WHERE amethyst_id IS NULL AND is_admin = 0;
+  `,
 ];
 
 /** Opens the database and brings its tables up to date. */

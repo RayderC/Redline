@@ -120,6 +120,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         joinCurrentTrip(id);
         const trip = currentTrip();
         if (trip) db.prepare("UPDATE trip_members SET role = ? WHERE trip_id = ? AND user_id = ?").run(role, trip.id, id);
+        // The newest change wins, here or in Amethyst (making someone an admin sets this below).
+        if (typeof isAdmin !== "boolean") { sets.push("role_at = ?"); vals.push(Date.now()); }
       }
       // A new admin plans the current trip.
       if (isAdmin === true) {
